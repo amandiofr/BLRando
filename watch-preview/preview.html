@@ -25,7 +25,9 @@
         // walking direction, the arrow points up). Without it, a simulated wrist compass turns the map.
         var asWatch = location.search.indexOf('watch') >= 0;
         if (asWatch) {
-            frame.src = '../watch/index.html?browser';
+            // ?watch&as=<id>: the watch page speaks as that page id (its line is yellow in the menu)
+            var as = /[?&]as=([a-z0-9]+)/.exec(location.search);
+            frame.src = '../watch/index.html?browser' + (as ? '&as=' + as[1] : '');
             // The tall page used for the bezel shows a scrollbar on a PC; the watch shows none
             frame.addEventListener('load', function () {
                 var st = frame.contentDocument.createElement('style');

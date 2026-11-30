@@ -82,6 +82,9 @@ class MainActivity : Activity() {
     private val ticker = object : Runnable {
         override fun run() {
             updateBanner()
+            // Stopped walking 15 s ago: the arrow switches from the GPS course to the compass (as on the
+            // watch), even if nothing else changed since
+            if (posOverlay.heading != Session.displayHeading) onSessionChanged()
             handler.postDelayed(this, 1000)
         }
     }
@@ -313,8 +316,8 @@ class MainActivity : Activity() {
 
     /** "Centrer" on the phone: both devices follow the hiker at the centering zoom. */
     private fun recenter() {
-        if (TrackingService.feed?.center() != null) return // followWatchView applies it here
-        map.controller.setZoom(Session.CENTER_ZOOM + zoomOffset())
+        // Shared view, kept for a watch that connects later; followWatchView applies it here
+        WatchFeed.center()
         setFollow(true)
     }
 
@@ -457,8 +460,9 @@ class MainActivity : Activity() {
             map.controller.animateTo(pts[0])
             return
         }
-        // With the watch service running: the shared fit, same view on both screens (followWatchView applies it)
-        map.post { if (TrackingService.feed?.fitView() != true) frame(pts) }
+        // The shared fit, same view on both screens, also kept for a watch that connects later
+        // (followWatchView applies it here)
+        map.post { if (!WatchFeed.fitView()) frame(pts) }
     }
 
     /** Zoom showing all [pts] on the phone map, or null before layout. */
