@@ -76,7 +76,7 @@ You need a watch with a **web browser** and Wi-Fi. Nothing to install on the wat
 
 On the watch:
 
-- **Turn the bezel** (or the crown) to zoom, **drag** to move the map, **tap** for the menu.
+- **Turn the bezel** (or the crown), or **pinch**, to zoom; **drag** to move the map; **tap** for the menu.
 - **On the edge**: north, the sun with the sunset time, and the moon.
 - The watch and the phone always show the same place.
 For your privacy, the phone only talks to the watch through its own hotspot, never on a shared Wi-Fi.
@@ -100,15 +100,17 @@ For your privacy, the phone only talks to the watch through its own hotspot, nev
 
 **Watch**
 
-- **Bezel**: three clicks = one zoom level.
+- **Bezel**: three clicks = one zoom level. **Pinching** with two fingers zooms the map the same way.
 - **Dragging** the map turns it north up; your position stays shown by the arrow. The target in the menu
   brings it back.
 - **Menu**: start and stop need a second tap to confirm. Starting from the watch also turns the lifebuoy on
-  when a track is loaded.
+  when a track is loaded. The watch's **Back** button closes the menu.
 - **On the edge**: the sun and the moon are dimmed when they are below the horizon. The moon shows its phase.
 - **Batteries**: the menu shows the battery of the phone and of each connected watch (this watch in yellow,
   red at 15 % or less). The watch vibrates when the phone battery, or its own, is at 15 % and 5 %.
 - **Two watches** can share the same phone: both show the same map.
+- **Back to the map after the screen goes off**: if the watch shows its clock instead of the map, set it to
+  show the last app for longer (watch settings > Display > Show last app, for example 1 hour).
 - **"No link with the phone"**: the watch no longer reaches the phone. Check that the hotspot is on and that
   BLRando is open. Check also that the watch is on the phone's hotspot and not on another Wi-Fi it knows,
   such as your home Wi-Fi: if so, make the watch forget that network. If it goes on, press the watch's **Back**
