@@ -82,15 +82,46 @@
     var fitView = false; // view moved or "englober": north up, the position is drawn on the image by the phone
 
     // ------------------------------------------------------------------ pan: drag the map with a finger
+    // panX/panY: offset of the shown image under the finger (screen px). When the finger lifts, the move is
+    // sent to the phone; it waits in 'pending' until a frame says the phone drew it (frame.pans[our id] >= its
+    // seq): it is then taken out of panX/panY, since the new image includes it.
+    // (Sending the move while the finger moves, with faster image requests, was tried: not better.)
     var panX = 0, panY = 0, dragging = false, panSent = 0;
+    var pending = []; // {seq, x, y}: steps sent, not yet in an image
+    var dragAdjust = null; // set by the touch code: shifts the finger origin when an image takes a step in
+
+    function sendPanStep() {
+        var px = 0, py = 0;
+        pending.forEach(function (p) { px += p.x; py += p.y; });
+        var mx = panX - px, my = panY - py; // finger move not sent yet
+        if (Math.abs(mx) + Math.abs(my) < 3) return;
+        // The phone works on the north-up image: turn the finger move back by the map rotation
+        var c = (fitView ? 0 : compass % 360) * Math.PI / 180;
+        var ix = mx * Math.cos(c) - my * Math.sin(c);
+        var iy = mx * Math.sin(c) + my * Math.cos(c);
+        panSent++;
+        pending.push({ seq: panSent, x: mx, y: my });
+        Link.send({ t: 'pan', dx: Math.round(ix), dy: Math.round(iy), seq: panSent });
+    }
+
+    /** A frame arrived: the steps it includes (seq <= ack) leave the finger offset. */
+    function panAcked(ack) {
+        var sx = 0, sy = 0;
+        pending = pending.filter(function (p) {
+            if (p.seq > ack) return true;
+            sx += p.x; sy += p.y; return false;
+        });
+        if (!sx && !sy) return;
+        panX -= sx; panY -= sy;
+        if (dragAdjust) dragAdjust(sx, sy);
+    }
 
     (function () {
-        var x0 = 0, y0 = 0, touching = false, startX = 0, startY = 0;
+        var x0 = 0, y0 = 0, touching = false;
+        dragAdjust = function (sx, sy) { x0 += sx; y0 += sy; };
         document.addEventListener('touchstart', function (ev) {
             if (menuItems || ev.touches.length !== 1) { touching = false; return; }
             touching = true; dragging = false;
-            // Offset already shown (previous drag not yet in an image) is kept; only this drag is sent
-            startX = panX; startY = panY;
             x0 = ev.touches[0].clientX - panX; y0 = ev.touches[0].clientY - panY;
         }, { passive: true });
         document.addEventListener('touchmove', function (ev) {
@@ -107,13 +138,7 @@
             touching = false;
             if (!dragging) return;
             dragging = false;
-            // The phone works on the north-up image: turn the finger move back by the map rotation
-            var c = (fitView ? 0 : compass % 360) * Math.PI / 180;
-            var mx = panX - startX, my = panY - startY;
-            var ix = mx * Math.cos(c) - my * Math.sin(c);
-            var iy = mx * Math.sin(c) + my * Math.cos(c);
-            panSent++;
-            Link.send({ t: 'pan', dx: Math.round(ix), dy: Math.round(iy), seq: panSent });
+            sendPanStep();
             justDragged = Date.now();
         });
     })();
@@ -364,16 +389,23 @@
     }
 
     function onFrame(m) {
-        // An image drawn before our last finger move would make the map jump back: wait for the next one
-        // pans: the last pan the phone applied for each watch; only ours counts
-        if (m.pans && (m.pans[Link.id] || 0) < panSent) { onStatus(m); return; }
-        if (m.img) $('map').src = 'data:image/jpeg;base64,' + m.img;
-        else if (m.src) $('map').src = m.src;
-        if (!dragging) { panX = 0; panY = 0; } // the new image includes the move
-        ends.car = m.car || null;
-        ends.flag = m.flag || null;
-        ends.photos = m.photos || [];
-        onStatus(m);
+        // Once the new image is decoded (not before, or the map would jump): the steps of our drag it already
+        // includes leave the finger offset (pans = last step drawn for each watch; an older phone: all of them),
+        // and the pins move to their places on it
+        var ack = m.pans ? (m.pans[Link.id] || 0) : panSent;
+        var car = m.car || null, flag = m.flag || null, photos = m.photos || [];
+        // The frame's status too (view mode "fit", heading: they set how the image is turned): applied with
+        // its image, otherwise the old image would show turned the new way for a moment
+        function apply() {
+            $('map').onload = $('map').onerror = null;
+            panAcked(ack);
+            ends.car = car; ends.flag = flag; ends.photos = photos;
+            onStatus(m);
+        }
+        var src = m.img ? 'data:image/jpeg;base64,' + m.img : m.src;
+        if (!src || src === $('map').getAttribute('src')) { apply(); return; }
+        $('map').onload = $('map').onerror = apply;
+        $('map').src = src;
     }
 
     Link.onMessage(function (m) {
