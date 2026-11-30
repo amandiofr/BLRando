@@ -33,7 +33,7 @@ object WatchServer {
     @Volatile var lastBeat: String = "{}"
 
     private var server: ServerSocket? = null
-    private val pool = Executors.newFixedThreadPool(4)
+    private val pool = Executors.newFixedThreadPool(12) // several watches polling every second
     private val main = Handler(Looper.getMainLooper())
 
     @Synchronized
@@ -85,10 +85,16 @@ object WatchServer {
                 s.soTimeout = 10_000
                 val input = BufferedInputStream(s.getInputStream())
                 val requestLine = readLine(input) ?: return
-                while (true) { val l = readLine(input) ?: break; if (l.isEmpty()) break } // skip headers
+                var userAgent = ""
+                while (true) {
+                    val l = readLine(input) ?: break
+                    if (l.isEmpty()) break
+                    if (l.startsWith("User-Agent:", ignoreCase = true)) userAgent = l
+                }
                 val path = requestLine.split(" ").getOrNull(1) ?: "/"
                 val (route, query) = path.split("?", limit = 2).let { it[0] to it.getOrNull(1) }
                 val out = s.getOutputStream()
+                if (route == "/frame" || route == "/beat") noteWatch(pageId(query), query, userAgent)
                 when {
                     // Home: a plain page the watch browser can bookmark, with a button to the map
                     route == "/" -> home(ctx, out)
@@ -128,6 +134,13 @@ object WatchServer {
         if (now - lastWake < 10_000) return
         lastWake = now
         main.post { WatchLink.onMessage(ctx, JSONObject().put("t", "hello").put("id", id)) }
+    }
+
+    /** Battery sent with the poll, and the watch model read from the browser's User-Agent (SM-R800...). */
+    private fun noteWatch(id: String, query: String?, userAgent: String) {
+        query?.split("&")?.firstOrNull { it.startsWith("batt=") }?.substring(5)?.toIntOrNull()
+            ?.takeIf { it in 0..100 }?.let { Session.watchBatts[id] = it }
+        Regex("SM-[A-Z]\\d{3}").find(userAgent)?.value?.let { Session.watchModels[id] = it }
     }
 
     /** "id" parameter of a poll (/frame?id=...): which watch page asks; "" for old pages. */

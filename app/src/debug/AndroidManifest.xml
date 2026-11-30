@@ -10,6 +10,7 @@
                 <action android:name="fr.amandio.blrando.DEBUG_ZOOM" />
                 <action android:name="fr.amandio.blrando.DEBUG_MSG" />
                 <action android:name="fr.amandio.blrando.DEBUG_NOTIF" />
+                <action android:name="fr.amandio.blrando.DEBUG_HEADING" />
             </intent-filter>
         </receiver>
     </application>

@@ -14,6 +14,8 @@ import org.json.JSONObject
  *   adb shell am broadcast -a fr.amandio.blrando.DEBUG_FIX -p fr.amandio.blrando --ef lat 48.5834 --ef lon 7.7458
  * Watch bezel (zoom +1 / -1):
  *   adb shell am broadcast -a fr.amandio.blrando.DEBUG_ZOOM -p fr.amandio.blrando --ei delta 1
+ * Fixed arrow direction for screenshots (-1 = back to normal):
+ *   adb shell am broadcast -a fr.amandio.blrando.DEBUG_HEADING -p fr.amandio.blrando --ef deg 40
  * Any watch message (see WatchLink), JSON in base64:
  *   adb shell am broadcast -a fr.amandio.blrando.DEBUG_MSG -p fr.amandio.blrando --es b64 eyJ0IjoiaGVsbG8ifQ==
  */
@@ -33,6 +35,13 @@ class DebugFixReceiver : BroadcastReceiver() {
                 Session.onFix(loc, fromService = true)
             }
             ACTION_ZOOM -> TrackingService.feed?.onZoom(intent.getIntExtra("delta", 0))
+            // Fixed arrow direction (degrees from north), -1 = back to GPS course / compass
+            ACTION_HEADING -> {
+                val h = intent.getFloatExtra("deg", -1f)
+                Session.forcedHeading = if (h < 0) null else h % 360f
+                Session.notifyChanged()
+                TrackingService.feed?.requestFrame()
+            }
             ACTION_NOTIF -> testNotification(context, intent.getStringExtra("text") ?: "⚠ Hors trace · 62 m")
             ACTION_MSG -> {
                 val b64 = intent.getStringExtra("b64") ?: return
@@ -77,5 +86,6 @@ class DebugFixReceiver : BroadcastReceiver() {
         const val ACTION_FIX = "fr.amandio.blrando.DEBUG_FIX"
         const val ACTION_ZOOM = "fr.amandio.blrando.DEBUG_ZOOM"
         const val ACTION_MSG = "fr.amandio.blrando.DEBUG_MSG"
+        const val ACTION_HEADING = "fr.amandio.blrando.DEBUG_HEADING"
     }
 }

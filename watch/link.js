@@ -18,10 +18,28 @@ var Link = (function () {
     'use strict';
     var handlers = [];
     // This page's id: several watches can share the phone, each one is told apart by it
-    var ID = Math.random().toString(36).slice(2, 10);
+    // (?as=<id> in the preview: speak as a given watch page, for screenshots)
+    var ID = (/[?&]as=([a-z0-9]{1,16})/.exec(location.search) || [])[1] || Math.random().toString(36).slice(2, 10);
     var onTizen = typeof tizen !== 'undefined' && typeof webapis !== 'undefined' && webapis.sa;
 
     function emit(msg) { handlers.forEach(function (h) { h(msg); }); }
+
+    // Watch battery in percent, -1 when the browser doesn't tell (Battery Status API)
+    var battery = -1;
+    try {
+        // (Not when speaking as another watch, ?as=: the PC's battery would replace the watch's)
+        if (navigator.getBattery && !/[?&]as=/.test(location.search)) navigator.getBattery().then(function (b) {
+            // The watch browser first reports a placeholder (100 %, charging) until it has read the battery,
+            // then the real level: the placeholder is treated as unknown.
+            function update() {
+                var fake = b.level === 1 && (b.charging || b.dischargingTime === Infinity);
+                battery = fake ? -1 : Math.round(b.level * 100);
+            }
+            update();
+            b.addEventListener('levelchange', update);
+            setInterval(update, 30000); // in case the level changes without an event
+        });
+    } catch (e) { /* not available */ }
 
     function fakePhone() {
         var zoom = 15, t0 = Date.now(), dist = 0;
@@ -61,6 +79,8 @@ var Link = (function () {
         function poll(path) {
             var x = new XMLHttpRequest();
             x.open('GET', path, true);
+            // A request stuck by a Wi-Fi hiccup is dropped, so it doesn't hold up the next ones
+            x.timeout = 8000;
             x.onload = function () {
                 if (x.status === 200 && x.responseText.length > 2 && x.responseText !== last[path]) {
                     last[path] = x.responseText;
@@ -69,8 +89,10 @@ var Link = (function () {
             };
             x.send();
         }
-        setInterval(function () { poll('/frame?id=' + ID); poll('/beat?id=' + ID); }, 1000);
-        poll('/frame?id=' + ID);
+        // Our battery level travels with each poll, so the phone can show every watch's battery in the menus
+        function q() { return '?id=' + ID + (battery >= 0 ? '&batt=' + battery : ''); }
+        setInterval(function () { poll('/frame' + q()); poll('/beat' + q()); }, 1000);
+        poll('/frame' + q());
         return {
             // Any watch message goes to the phone (base64 JSON -> adb broadcast -> WatchLink)
             send: function (msg) {
@@ -86,6 +108,8 @@ var Link = (function () {
 
     return {
         id: ID,
+        /** Battery of this watch in percent, -1 if unknown. */
+        battery: function () { return battery; },
         onMessage: function (h) { handlers.push(h); },
         send: function (msg) { msg.id = ID; if (transport) transport.send(msg); }
     };

@@ -50,7 +50,9 @@ class WatchFeed(private val ctx: Context) {
                 Session.watchConnected = false
                 TrackingService.sync(ctx)
             }
-            sink(JSONObject().apply { put("t", "beat"); status(this) })
+            // "at" makes each heartbeat different: the watch ignores a reply identical to the previous one,
+            // so a hiker standing still (same status for 30 s) would otherwise see "no link with the phone"
+            sink(JSONObject().apply { put("t", "beat"); put("at", System.currentTimeMillis()); status(this) })
             main.postDelayed(this, BEAT_MS)
         }
     }
@@ -89,6 +91,20 @@ class WatchFeed(private val ctx: Context) {
         o.put("hasRef", Session.reference.isNotEmpty())
         o.put("gpsLost", Session.gpsLost())
         o.put("phoneBatt", phoneBattery())
+        // Every watch still polling, with its model and battery, for the battery line of the watch menus
+        val now = System.currentTimeMillis()
+        o.put("watches", org.json.JSONArray().also { arr ->
+            // A reloaded page gets a new id while the old one still counts for GONE_MS: for each model,
+            // only the page that asked last (two watches of the same model would show as one)
+            Session.watchPolls.filter { (id, t) -> id.isNotEmpty() && now - t < GONE_MS }.entries // "": adb tests
+                .groupBy { Session.watchModels[it.key] ?: it.key }
+                .map { (_, e) -> e.maxByOrNull { it.value }!!.key }
+                .sorted().forEach { id ->
+                arr.put(JSONObject().put("id", id)
+                    .put("model", Session.watchModels[id] ?: "")
+                    .put("batt", Session.watchBatts[id] ?: -1))
+            }
+        })
         // Same direction as the phone arrow: GPS course while walking, phone compass when standing still
         o.put("heading", Session.displayHeading?.let { Math.round(it) } ?: JSONObject.NULL)
         // Sun and moon for the rim marks: azimuth and altitude in degrees, moon phase 0..1 (0.5 = full)
@@ -114,13 +130,7 @@ class WatchFeed(private val ctx: Context) {
      * "Englober" from the watch or the phone: the whole reference track (or the trail), north up.
      * The phone follows with its fixed zoom offset, which makes the track fill its screen too.
      */
-    fun fitView(): Boolean {
-        val fit = WatchRenderer.fit(listOf(Session.fitPoints())) ?: return false
-        Session.watchCenter = fit.first
-        Session.watchZoom = fit.second.coerceIn(3.0, MAX_ZOOM)
-        viewChanged()
-        return true
-    }
+    fun fitView(): Boolean = Companion.fitView()
 
     /** From the watch: map dragged by (dx, dy) screen pixels. The view stops following the hiker. */
     fun onPan(dx: Double, dy: Double, seq: Int, watchId: String = "") {
@@ -131,19 +141,10 @@ class WatchFeed(private val ctx: Context) {
     }
 
     /** "Centrer" from the watch or the phone: back to following the hiker, at the usual walking zoom. */
-    fun center() {
-        Session.watchCenter = null
-        Session.watchZoom = Session.CENTER_ZOOM
-        Session.recenterSeq++
-        viewChanged()
-    }
+    fun center() = Companion.center()
 
     /** The watch view changed: new frame, and the phone map follows. */
-    private fun viewChanged() {
-        Session.watchViewSeq++
-        requestFrame()
-        Session.notifyChanged()
-    }
+    private fun viewChanged() = Companion.viewChanged()
 
     /**
      * Last pan applied, for each watch page, echoed in frames: a watch drops its finger offset once a frame
@@ -223,6 +224,35 @@ class WatchFeed(private val ctx: Context) {
     }
 
     companion object {
+        /*
+         * The shared view (Session.watchCenter / watchZoom) is kept even when no watch is connected:
+         * a watch page opened later shows what the phone shows (fit or center done before it opened).
+         */
+
+        /** "Englober": the whole reference track (or the trail), north up, on both devices. */
+        fun fitView(): Boolean {
+            val fit = WatchRenderer.fit(listOf(Session.fitPoints())) ?: return false
+            Session.watchCenter = fit.first
+            Session.watchZoom = fit.second.coerceIn(3.0, MAX_ZOOM)
+            viewChanged()
+            return true
+        }
+
+        /** "Centrer": back to following the hiker, at the usual walking zoom, on both devices. */
+        fun center() {
+            Session.watchCenter = null
+            Session.watchZoom = Session.CENTER_ZOOM
+            Session.recenterSeq++
+            viewChanged()
+        }
+
+        /** The shared view changed: new frame if a watch is connected, and the phone map follows. */
+        fun viewChanged() {
+            Session.watchViewSeq++
+            TrackingService.feed?.requestFrame()
+            Session.notifyChanged()
+        }
+
         const val PERIOD_MS = 5_000L
         const val LOW_BATT_PERIOD_MS = 15_000L
         const val BEAT_MS = 10_000L

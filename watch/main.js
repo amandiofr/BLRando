@@ -265,6 +265,8 @@
 
         state.rec = !!m.rec;
         state.hasRef = !!m.hasRef; state.guiding = !!m.guiding;
+        if (m.phoneBatt !== undefined) state.phoneBatt = m.phoneBatt;
+        if (m.watches !== undefined) state.watches = m.watches;
         if (menuItems && !armed) drawMenu(); // recording started/stopped from the phone
         if (m.heading !== undefined) gpsHeading = m.heading;
         if (m.fit !== undefined) fitView = !!m.fit; // only in frames
@@ -340,6 +342,13 @@
             });
         });
     } catch (e) { /* preview */ }
+    // In the web browser (no tizen API): the Battery Status API, read by link.js
+    if (typeof tizen === 'undefined') setInterval(function () {
+        var level = Link.battery();
+        if (level >= 0) checkBattery(level, I18n.t('watch'), function (v) {
+            if (v === undefined) return watchBattAlerted; watchBattAlerted = v; return v;
+        });
+    }, 60000);
 
     // ------------------------------------------------------------------ menu (tap on the map, or back key)
     // Graphic buttons like the phone app: left = back arrow (close the menu), right = record button,
@@ -365,9 +374,61 @@
         stop: function () { return I18n.t('stopQ'); }
     };
 
+    /**
+     * Samsung Tizen watches by model number (SM-Rxx.), oldest first: short name and release year.
+     * The menu lists the watches oldest model first, so the order stays the same on every watch.
+     */
+    var MODELS = {
+        '76': ['Gear S3', 2016], '77': ['Gear S3', 2016],
+        '80': ['Galaxy Watch', 2018], '81': ['Galaxy Watch', 2018],
+        '50': ['Watch Active', 2019],
+        '82': ['Active 2', 2019], '83': ['Active 2', 2019],
+        '84': ['Watch3', 2020], '85': ['Watch3', 2020]
+    };
+
+    function modelInfo(model) {
+        var m = /SM-R(\d\d)/.exec(model || '');
+        return (m && MODELS[m[1]]) || null;
+    }
+
+    /** Short name of a watch model (from the browser's User-Agent), e.g. SM-R830 -> "Active 2". */
+    function watchName(model) {
+        var info = modelInfo(model);
+        return info ? info[0] : I18n.t('watch');
+    }
+
+    /** Oldest model first; unknown models last; same model: by model number, then by page id. */
+    function byModelAge(a, b) {
+        var ia = modelInfo(a.model), ib = modelInfo(b.model);
+        var ya = ia ? ia[1] : 9999, yb = ib ? ib[1] : 9999;
+        if (ya !== yb) return ya - yb;
+        if (a.model !== b.model) return (a.model || '') < (b.model || '') ? -1 : 1;
+        return a.id < b.id ? -1 : 1;
+    }
+
+    /** " 64 %" (red at 15 % or less), or nothing when the level is unknown (watch browsers don't tell). */
+    function battText(level) {
+        if (!(level >= 0)) return '';
+        return ' <span' + (level <= 15 ? ' class="blow"' : '') + '>' + level + ' %</span>';
+    }
+
+    /**
+     * Top of the menu: recording state, then the battery of the phone and of every connected watch
+     * (this watch in yellow).
+     */
     function menuTitle() {
-        if (!state.rec) return I18n.t(state.hasRef ? 'trackLoaded' : 'notRecording');
-        return I18n.t('recording');
+        var lines = [];
+        if (state.rec) lines.push(I18n.t('recording'));
+        if (state.phoneBatt >= 0) lines.push(I18n.t('phone') + battText(state.phoneBatt));
+        var watches = (state.watches || []).slice().sort(byModelAge);
+        if (!watches.length) watches = [{ id: Link.id, model: '', batt: Link.battery() }];
+        watches.forEach(function (w) {
+            var mine = w.id === Link.id;
+            var level = mine && Link.battery() >= 0 ? Link.battery() : w.batt;
+            var line = watchName(w.model) + battText(level);
+            lines.push(mine ? '<span class="bmine">' + line + '</span>' : line);
+        });
+        return lines.join('<br>');
     }
 
     function el(tag, cls, html) {
@@ -407,8 +468,9 @@
         var box = $('menu');
         box.innerHTML = '';
         // Top line: the state, or the action waiting for confirmation
-        box.appendChild(el('div', 'mtitle' + (armed ? ' armed' : ''))).textContent =
-            armed ? CONFIRM[armed]() : menuTitle();
+        var title = box.appendChild(el('div', 'mtitle' + (armed ? ' armed' : '')));
+        if (armed) title.textContent = CONFIRM[armed]();
+        else { title.className += ' batts'; title.innerHTML = menuTitle(); }
 
         var back = el('div', 'mbtn mleft', ICONS.back);
         back.addEventListener('click', function (ev) { ev.stopPropagation(); closeMenu(); });
@@ -437,6 +499,7 @@
         armed = null;
         menuItems = true;
         $('menu').style.display = 'block';
+        document.body.className += ' menuOpen';
         drawMenu();
     }
 
@@ -444,6 +507,7 @@
         menuItems = null;
         armed = null;
         $('menu').style.display = 'none';
+        document.body.className = document.body.className.replace(/ ?menuOpen/g, '');
     }
 
     function runAction(act) {

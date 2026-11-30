@@ -47,6 +47,9 @@ object Session {
      */
     val watchScreens = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     val watchPolls = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** Battery (%) and model (e.g. "SM-R830") of each watch page, as sent with its polls. */
+    val watchBatts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    val watchModels = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /** A watch screen is on: map images are only drawn and sent then (battery). True until a watch says otherwise. */
     val watchScreenOn: Boolean
@@ -100,9 +103,13 @@ object Session {
      */
     val displayHeading: Float?
         get() {
+            forcedHeading?.let { return it }
             val walking = heading != null && System.currentTimeMillis() - headingTime < WALKING_MS
             return if (walking) heading else compassHeading ?: heading
         }
+
+    /** Debug builds only (DebugFixReceiver, for screenshots): a fixed arrow direction. Always null otherwise. */
+    var forcedHeading: Float? = null
     private const val WALKING_MS = 15_000L
 
     /** Map orientation, shared by the phone screen and the watch: true = walking direction up. */
