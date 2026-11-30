@@ -88,6 +88,10 @@ For your privacy, the phone only talks to the watch through its own hotspot, nev
 - **Long press on the folder**: remove the loaded track.
 - **Share a GPX file** to BLRando from another app (mail, file manager, hiking app) to load it.
 - A **checkered flag** marks the end of the track when it doesn't come back to the start.
+- **Points of the GPX file**, on the phone and the watch: a parking point moves the **car** there, a finish
+  point moves the **checkered flag** there, and photo stops show a **camera**. Touch one on the phone to see
+  its name. They are read from the waypoint symbol: "Parking", "Flag" (or "Finish"), "Scenic Area"
+  (or "Photo", "Lookout", "Viewpoint"), as written by Garmin and most hiking apps.
 - **Lifebuoy**: three long vibrations when you are more than 50 m from the track, repeated every minute,
   and one short vibration when you are back on it.
 - **Recording**: saved every 30 s, so nothing is lost if the phone dies. When you stop, you can share the file.
