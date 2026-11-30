@@ -57,7 +57,7 @@ class WatchRenderer {
         val zoom: Double,
         val reference: List<List<GeoPoint>>,
         val trail: List<List<GeoPoint>>,
-        /** Image side in pixels. 360 is enough even when the watch rotates it: the screen is the inscribed circle. */
+        /** Image side in pixels (see [SIZE]). */
         val size: Int = SIZE,
         /** Position drawn on the image (fit view, where the hiker is not at the center), or null. */
         val marker: GeoPoint? = null,
@@ -199,7 +199,11 @@ class WatchRenderer {
     }
 
     companion object {
-        const val SIZE = 360
+        /**
+         * Image side: larger than the 360 px screen, so dragging the map with a finger shows more map
+         * (up to 90 px each way) instead of the image's square corners, until the phone sends the moved view.
+         */
+        const val SIZE = 540
         /** Tiles drawn larger than their 256 px so labels stay readable on the watch. */
         const val TILE_PX = 256.0 * 1.4
         const val JPEG_QUALITY = 70
