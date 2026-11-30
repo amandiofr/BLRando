@@ -18,6 +18,8 @@ html, body { margin: 0; width: 100%; height: 100%; background: #000; color: #fff
 
 /* Track ends: 26 x 34 pins, left/top set by main.js */
 .endMark { position: fixed; width: 26px; height: 34px; display: none; pointer-events: none; z-index: 4; }
+/* Photo stops: a bit smaller, under the car and the flag */
+.photoMark { width: 22px; height: 29px; z-index: 3; }
 
 #hiker { position: fixed; left: 50%; top: 50%; width: 40px; height: 44px;
          margin: -24px 0 0 -20px; transform-origin: 20px 24px; display: none; }
@@ -28,7 +30,7 @@ html, body { margin: 0; width: 100%; height: 100%; background: #000; color: #fff
 
 /* Text bands over the map, darkened so they stay readable */
 .band { position: fixed; left: 0; width: 100%; text-align: center; font-weight: bold;
-        text-shadow: 0 0 4px #000; background: rgba(0, 0, 0, 0.55); }
+        text-shadow: 0 0 4px #000; background: rgba(0, 0, 0, 0.55); z-index: 5; }
 #top { top: 0; padding: 22px 0 6px; font-size: 28px; }
 #bottom { bottom: 0; padding: 6px 0 26px; font-size: 24px; display: none; }
 

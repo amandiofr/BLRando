@@ -66,6 +66,8 @@ class WatchRenderer {
         /** Ends of the reference track (car, checkered flag), placed by the watch itself so they stay upright. */
         val start: GeoPoint? = null,
         val finish: GeoPoint? = null,
+        /** Photo stops of the GPX (camera pins), placed by the watch like the ends. */
+        val photos: List<GeoPoint> = emptyList(),
     )
 
     // Position arrow on a moved view: same arrowhead as the watch page (watch/index.html, #hiker)
@@ -93,6 +95,12 @@ class WatchRenderer {
             // Track ends: [x, y] pixels from the image center (north up), or null
             put("car", pixel(s, s.start) ?: JSONObject.NULL)
             put("flag", pixel(s, s.finish) ?: JSONObject.NULL)
+            // Photo stops near the visible map only (the watch may turn it: a circle of the image size)
+            put("photos", org.json.JSONArray().also { arr ->
+                s.photos.mapNotNull { pixel(s, it) }
+                    .filter { Math.hypot(it.getDouble(0), it.getDouble(1)) < s.size * 0.75 }
+                    .take(30).forEach { arr.put(it) }
+            })
             extra() // status fields, heading included
         }
     }

@@ -180,6 +180,7 @@ class WatchFeed(private val ctx: Context) {
             markerHeading = Session.displayHeading,
             start = ends?.first,
             finish = ends?.second,
+            photos = Session.photoPois().map { it.point },
         )
         // "fit" (= free view) tells the watch: north up, no arrow at the center
         val st = JSONObject().also { status(it); it.put("fit", free != null); it.put("pans", JSONObject(panSeqs as Map<*, *>)) }
