@@ -25,8 +25,8 @@ android {
         minSdk = 30
         // Play Protect blocks sideloaded apps that target an old API level
         targetSdk = 35
-        versionCode = 122
-        versionName = "1.2.2"
+        versionCode = 123
+        versionName = "1.2.3"
     }
     buildTypes {
         release {
