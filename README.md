@@ -106,7 +106,9 @@ For your privacy, the phone only talks to the watch through its own hotspot, nev
 - **Battery**: the watch vibrates when the phone battery is at 15 % and 5 %.
 - **Two watches** can share the same phone: both show the same map.
 - **"No link with the phone"**: the watch no longer reaches the phone. Check that the hotspot is on and that
-  BLRando is open. If it goes on, press the watch's **Back** button, then tap **Open the map**.
+  BLRando is open. Check also that the watch is on the phone's hotspot and not on another Wi-Fi it knows,
+  such as your home Wi-Fi: if so, make the watch forget that network. If it goes on, press the watch's **Back**
+  button, then tap **Open the map**.
 
 ## License
 
