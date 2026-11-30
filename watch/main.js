@@ -119,6 +119,31 @@
     })();
     var justDragged = 0; // the click that may follow a drag must not open the menu
 
+    // ------------------------------------------------------------------ pinch: zoom the map, not the page
+    // Two fingers: the browser would zoom the whole page. Each third of a zoom level (like one bezel
+    // click) is sent to the phone while the fingers move.
+    (function () {
+        var d0 = 0, sent = 0;
+        function gap(ev) {
+            var a = ev.touches[0], b = ev.touches[1];
+            return Math.sqrt(Math.pow(a.clientX - b.clientX, 2) + Math.pow(a.clientY - b.clientY, 2));
+        }
+        document.addEventListener('touchstart', function (ev) {
+            if (ev.touches.length === 2 && !menuItems) { d0 = gap(ev); sent = 0; }
+        }, { passive: true });
+        document.addEventListener('touchmove', function (ev) {
+            if (ev.touches.length < 2) return;
+            ev.preventDefault(); // never let the browser zoom the page
+            if (!d0 || menuItems) return;
+            var steps = Math.round(Math.log(gap(ev) / d0) / Math.LN2 * 3);
+            while (sent < steps) { sent++; Link.send({ t: 'zoom', delta: 1 }); showZoomTip(1); }
+            while (sent > steps) { sent--; Link.send({ t: 'zoom', delta: -1 }); showZoomTip(-1); }
+        }, { passive: false });
+        document.addEventListener('touchend', function (ev) {
+            if (d0 && ev.touches.length < 2) { d0 = 0; justDragged = Date.now(); }
+        });
+    })();
+
     function applyRotation() {
         if (inBrowser && !compassSeen && gpsHeading !== null) compass = gpsHeading;
         var c = fitView ? 0 : compass % 360;
@@ -500,6 +525,11 @@
         menuItems = true;
         $('menu').style.display = 'block';
         document.body.className += ' menuOpen';
+        // In the browser, the watch's Back key goes back in the page history: an extra history entry
+        // while the menu is open makes Back close the menu (see 'popstate') instead of leaving the map
+        if (inBrowser && !(history.state && history.state.blrMenu)) {
+            try { history.pushState({ blrMenu: 1 }, ''); } catch (e) { /* old browser */ }
+        }
         drawMenu();
     }
 
@@ -508,6 +538,8 @@
         armed = null;
         $('menu').style.display = 'none';
         document.body.className = document.body.className.replace(/ ?menuOpen/g, '');
+        // Menu closed by a tap: drop the history entry added when it opened
+        if (history.state && history.state.blrMenu) history.back();
     }
 
     function runAction(act) {
@@ -523,6 +555,9 @@
         Link.send({ t: 'zoom', delta: delta });
         showZoomTip(delta);
     });
+
+    // Browser: the watch's Back key went back past the menu's history entry: close the menu
+    window.addEventListener('popstate', function () { if (menuItems) closeMenu(); });
 
     // Tizen app: the back key opens / closes the menu
     document.addEventListener('tizenhwkey', function (ev) {
