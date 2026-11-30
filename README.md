@@ -14,6 +14,10 @@ The map is OpenTopoMap, a hiking map that covers France, Germany and the rest of
 
 ## Screenshots
 
+<p>
+<img src="docs/screenshots/together.jpg" width="620" alt="The phone and two watches: the watch menu shows the battery of the phone and of each watch">
+</p>
+
 **Phone**: recording, the whole track, off the track.
 
 <p>
@@ -22,12 +26,11 @@ The map is OpenTopoMap, a hiking map that covers France, Germany and the rest of
 <img src="docs/screenshots/phone_off.jpg" width="240" alt="Phone: off the track">
 </p>
 
-**Watch**: north, sun, sunset time and moon on the edge; following, menu, stop, whole track, off the track.
+**Watch**: north, sun, sunset time and moon on the edge; menu with the batteries, stop, whole track, off the track.
 
 <p>
 <img src="docs/screenshots/watch_sky.png" width="180" alt="Watch: north, sun, sunset time and moon on the edge, car at the start">
-<img src="docs/screenshots/watch_follow.png" width="180" alt="Watch: following">
-<img src="docs/screenshots/watch_menu.png" width="180" alt="Watch: menu">
+<img src="docs/screenshots/watch_menu.png" width="180" alt="Watch: menu with the batteries">
 <img src="docs/screenshots/watch_confirm.png" width="180" alt="Watch: stop">
 <img src="docs/screenshots/watch_fit.png" width="180" alt="Watch: whole track">
 <img src="docs/screenshots/watch_off.png" width="180" alt="Watch: off the track">
@@ -103,7 +106,8 @@ For your privacy, the phone only talks to the watch through its own hotspot, nev
 - **Menu**: start and stop need a second tap to confirm. Starting from the watch also turns the lifebuoy on
   when a track is loaded.
 - **On the edge**: the sun and the moon are dimmed when they are below the horizon. The moon shows its phase.
-- **Battery**: the watch vibrates when the phone battery is at 15 % and 5 %.
+- **Batteries**: the menu shows the battery of the phone and of each connected watch (this watch in yellow,
+  red at 15 % or less). The watch vibrates when the phone battery, or its own, is at 15 % and 5 %.
 - **Two watches** can share the same phone: both show the same map.
 - **"No link with the phone"**: the watch no longer reaches the phone. Check that the hotspot is on and that
   BLRando is open. Check also that the watch is on the phone's hotspot and not on another Wi-Fi it knows,
