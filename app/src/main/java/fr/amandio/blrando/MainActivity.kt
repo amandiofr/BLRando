@@ -686,6 +686,7 @@ class MainActivity : Activity() {
     private fun showReference(track: Gpx.Track, fitAfter: Boolean) {
         Session.reference = track.segments
         Session.referenceName = track.name
+        Session.referencePois = track.pois
         if (Session.guiding) Session.setGuiding(true) // re-check against the new track
         drawReference()
         if (fitAfter) {
@@ -715,21 +716,27 @@ class MainActivity : Activity() {
         map.invalidate()
     }
 
-    /** Car at the start of the reference track, checkered flag at its end (none for a loop). */
+    /**
+     * Car at the start of the reference track (or at the GPX parking point), checkered flag at its end
+     * (or at the GPX finish point; none for a loop), and a camera at each photo stop of the GPX.
+     */
     private fun drawEnds() {
         endMarkers.forEach { map.overlays.remove(it) }
         endMarkers.clear()
         val (start, end) = Session.referenceEnds() ?: return
-        fun pin(p: GeoPoint, kind: TrackIcons.Kind) = Marker(map).apply {
+        fun nameAt(p: GeoPoint) = Session.referencePois.firstOrNull { it.point == p }?.name
+        fun pin(p: GeoPoint, kind: TrackIcons.Kind, name: String?) = Marker(map).apply {
             position = p
-            icon = BitmapDrawable(resources, TrackIcons.bitmap(kind, dp(42f).toInt()))
+            icon = BitmapDrawable(resources, TrackIcons.bitmap(kind, dp(if (kind == TrackIcons.Kind.PHOTO) 36f else 42f).toInt()))
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
             infoWindow = null
-            setOnMarkerClickListener { _, _ -> false } // taps go to the map
+            // A named point shows its name when touched; otherwise taps go to the map
+            setOnMarkerClickListener { _, _ -> if (name != null) { toast(name); true } else false }
         }
-        // The flag first, so the car is on top when they are close
-        end?.let { endMarkers.add(pin(it, TrackIcons.Kind.FLAG)) }
-        endMarkers.add(pin(start, TrackIcons.Kind.CAR))
+        // Photos first, then the flag, so the car is on top when they are close
+        Session.photoPois().forEach { endMarkers.add(pin(it.point, TrackIcons.Kind.PHOTO, it.name)) }
+        end?.let { endMarkers.add(pin(it, TrackIcons.Kind.FLAG, nameAt(it))) }
+        endMarkers.add(pin(start, TrackIcons.Kind.CAR, nameAt(start)))
         // Above the trail, under the arrow
         endMarkers.forEach { map.overlays.add(map.overlays.indexOf(posOverlay), it) }
     }
@@ -746,6 +753,7 @@ class MainActivity : Activity() {
                 endMarkers.clear()
                 Session.reference = emptyList()
                 Session.referenceName = null
+                Session.referencePois = emptyList()
                 if (Session.guiding) {
                     Session.setGuiding(false)
                     afterSwitch()

@@ -12,9 +12,32 @@ import java.util.TimeZone
 
 object Gpx {
 
-    class Track(val name: String?, val segments: List<List<GeoPoint>>)
+    class Track(val name: String?, val segments: List<List<GeoPoint>>, val pois: List<Poi> = emptyList())
 
-    /** Reads tracks (trkseg) and routes (rte) as polylines. */
+    /**
+     * Point of interest of the GPX (wpt) that BLRando shows. Convention shared with GpxManager and the
+     * photo-outing tool, on Garmin symbols (sym):
+     *   parking: sym contains "parking", or the name starts with "Parking"   ("Parking Area", "Parking")
+     *   finish:  sym contains "flag", "finish" or "arrival"                  ("Flag, Red")
+     *   photo:   sym contains "photo", "camera", "scenic", "lookout", "viewpoint"  ("Scenic Area", "Lookout")
+     * in that order of priority. Other waypoints are ignored.
+     */
+    class Poi(val kind: Kind, val point: GeoPoint, val name: String?) {
+        enum class Kind { PARKING, FINISH, PHOTO }
+    }
+
+    fun poiKind(sym: String?, name: String?): Poi.Kind? {
+        val s = sym?.lowercase(Locale.ROOT) ?: ""
+        fun has(vararg w: String) = w.any { s.contains(it) }
+        return when {
+            has("parking") || name?.startsWith("Parking", ignoreCase = true) == true -> Poi.Kind.PARKING
+            has("flag", "finish", "arrival") -> Poi.Kind.FINISH
+            has("photo", "camera", "scenic", "lookout", "viewpoint") -> Poi.Kind.PHOTO
+            else -> null
+        }
+    }
+
+    /** Reads tracks (trkseg) and routes (rte) as polylines, and the waypoints of [Poi]. */
     fun parse(input: InputStream): Track {
         val parser = Xml.newPullParser()
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
@@ -23,6 +46,11 @@ object Gpx {
         var current: MutableList<GeoPoint>? = null
         var name: String? = null
         var inPoint = false
+        val pois = ArrayList<Poi>()
+        // Current waypoint: position, name, symbol
+        var wpt: GeoPoint? = null
+        var wptName: String? = null
+        var wptSym: String? = null
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
             val tag = parser.name?.substringAfter(':')
@@ -38,16 +66,33 @@ object Gpx {
                         }
                         inPoint = true
                     }
-                    "name" -> if (name == null && !inPoint) name = parser.nextText().trim().ifEmpty { null }
+                    "wpt" -> {
+                        val lat = parser.getAttributeValue(null, "lat")?.toDoubleOrNull()
+                        val lon = parser.getAttributeValue(null, "lon")?.toDoubleOrNull()
+                        wpt = if (lat != null && lon != null) GeoPoint(lat, lon) else null
+                        wptName = null; wptSym = null
+                        inPoint = true
+                    }
+                    "sym" -> if (wpt != null) wptSym = parser.nextText().trim()
+                    "name" -> when {
+                        wpt != null -> wptName = parser.nextText().trim().ifEmpty { null }
+                        name == null && !inPoint -> name = parser.nextText().trim().ifEmpty { null }
+                    }
                 }
                 XmlPullParser.END_TAG -> when (tag) {
+                    "wpt" -> {
+                        val p = wpt
+                        val kind = poiKind(wptSym, wptName)
+                        if (p != null && kind != null) pois.add(Poi(kind, p, wptName))
+                        wpt = null; inPoint = false
+                    }
                     "trkpt", "rtept" -> inPoint = false
                     "trkseg", "rte" -> current = null
                 }
             }
             event = parser.next()
         }
-        return Track(name, segments.filter { it.size >= 2 })
+        return Track(name, segments.filter { it.size >= 2 }, pois)
     }
 
     fun write(out: OutputStream, name: String, points: List<TrailPoint>) {

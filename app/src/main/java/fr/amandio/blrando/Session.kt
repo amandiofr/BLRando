@@ -141,10 +141,16 @@ object Session {
      * when it comes back within [LOOP_M] of the start. Null without a reference track.
      */
     fun referenceEnds(): Pair<GeoPoint, GeoPoint?>? {
-        val start = reference.firstOrNull { it.isNotEmpty() }?.first() ?: return null
-        val end = reference.last { it.isNotEmpty() }.last()
-        return start to end.takeIf { start.distanceToAsDouble(it) > LOOP_M }
+        val trackStart = reference.firstOrNull { it.isNotEmpty() }?.first() ?: return null
+        val trackEnd = reference.last { it.isNotEmpty() }.last()
+        // Parking and finish points of the GPX, when it has some, rather than the track ends
+        val car = referencePois.firstOrNull { it.kind == Gpx.Poi.Kind.PARKING }?.point ?: trackStart
+        referencePois.firstOrNull { it.kind == Gpx.Poi.Kind.FINISH }?.let { return car to it.point }
+        return car to trackEnd.takeIf { trackStart.distanceToAsDouble(it) > LOOP_M && car.distanceToAsDouble(it) > LOOP_M }
     }
+
+    /** Photo stops of the reference GPX (camera icons). */
+    fun photoPois(): List<Gpx.Poi> = referencePois.filter { it.kind == Gpx.Poi.Kind.PHOTO }
 
     const val LOOP_M = 150.0
 
@@ -152,6 +158,8 @@ object Session {
 
     var reference: List<List<GeoPoint>> = emptyList()
     var referenceName: String? = null
+    /** Points of interest of the reference GPX: parking, finish, photo stops. */
+    var referencePois: List<Gpx.Poi> = emptyList()
     /** Distance to the reference track, null when not guiding or unknown. */
     var distanceToReference: Double? = null
         private set

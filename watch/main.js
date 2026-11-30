@@ -157,6 +157,7 @@
         placeSky('moon', c);
         placeEnd('car', c);
         placeEnd('flag', c);
+        placePhotos(c);
         $('hikerDot').style.display = 'none';
         if (fitView) {
             $('hiker').style.display = 'none';
@@ -231,6 +232,28 @@
         var term = waxing ? (crescent ? 0 : 1) : (crescent ? 1 : 0);
         return 'M0,' + (-r) + ' A' + r + ',' + r + ' 0 0 ' + limb + ' 0,' + r +
                ' A' + rx.toFixed(2) + ',' + r + ' 0 0 ' + term + ' 0,' + (-r) + ' Z';
+    }
+
+    /** Camera pins of the GPX photo stops: as many copies of #photoMark as needed, placed like the ends. */
+    var photoEls = [];
+    function placePhotos(c) {
+        var pts = ends.photos || [];
+        while (photoEls.length < pts.length) {
+            var el = $('photoMark').cloneNode(true);
+            el.removeAttribute('id');
+            $('photoMark').parentNode.insertBefore(el, $('photoMark'));
+            photoEls.push(el);
+        }
+        var a = -c * Math.PI / 180;
+        photoEls.forEach(function (el, i) {
+            var p = pts[i];
+            if (!p) { el.style.display = 'none'; return; }
+            var x = p[0] * Math.cos(a) - p[1] * Math.sin(a) + panX + window.innerWidth / 2;
+            var y = p[0] * Math.sin(a) + p[1] * Math.cos(a) + panY + window.innerHeight / 2;
+            el.style.left = Math.round(x - 11) + 'px';
+            el.style.top = Math.round(y - 29) + 'px';
+            el.style.display = 'block';
+        });
     }
 
     /** Car or flag pin: its tip on the point, turned with the map, the icon itself upright. */
@@ -349,6 +372,7 @@
         if (!dragging) { panX = 0; panY = 0; } // the new image includes the move
         ends.car = m.car || null;
         ends.flag = m.flag || null;
+        ends.photos = m.photos || [];
         onStatus(m);
     }
 

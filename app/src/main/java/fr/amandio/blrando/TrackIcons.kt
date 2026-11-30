@@ -8,7 +8,7 @@ import android.graphics.RectF
 import kotlin.math.ceil
 
 /**
- * Pins for the ends of the reference track: a car at the start, a checkered flag at the end.
+ * Pins for the reference track: a car at the start, a checkered flag at the end, a camera at photo stops.
  * White round badge with a tail whose tip is the point. Same drawing as watch/index.html (#carMark, #flagMark),
  * in a 32 x 42 box.
  */
@@ -16,7 +16,7 @@ object TrackIcons {
     const val W = 32f
     const val H = 42f
 
-    enum class Kind { CAR, FLAG }
+    enum class Kind { CAR, FLAG, PHOTO }
 
     private val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -53,7 +53,7 @@ object TrackIcons {
         c.drawPath(tail, edge)
         c.drawCircle(16f, 16f, 14f, white)
         c.drawCircle(16f, 16f, 14f, edge)
-        if (kind == Kind.CAR) car(c) else flag(c)
+        when (kind) { Kind.CAR -> car(c); Kind.FLAG -> flag(c); Kind.PHOTO -> camera(c) }
     }
 
     private fun car(c: Canvas) {
@@ -65,6 +65,17 @@ object TrackIcons {
             c.drawCircle(x, 21.5f, 2.6f, wheel)
             c.drawCircle(x, 21.5f, 2.6f, wheelRim)
         }
+    }
+
+    private val cameraBody = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF7B1FA2.toInt() }
+
+    /** Purple camera (same colour as GpxManager's photo pin). */
+    private fun camera(c: Canvas) {
+        c.drawRoundRect(RectF(13f, 8.5f, 19f, 11.5f), 1f, 1f, cameraBody)   // top bump
+        c.drawRoundRect(RectF(6f, 10.5f, 26f, 22.5f), 2.5f, 2.5f, cameraBody)
+        c.drawCircle(16f, 16.5f, 4.6f, white)                                 // lens
+        c.drawCircle(16f, 16.5f, 2.9f, cameraBody)
+        c.drawCircle(22.5f, 13f, 1.1f, white)                                 // flash
     }
 
     private fun flag(c: Canvas) {
