@@ -87,7 +87,7 @@ For your privacy, the phone only talks to the watch through its own hotspot, nev
 **Phone**
 
 - **Long press on the folder**: remove the loaded track.
-- **Share a GPX file** to BLRando from another app (mail, file manager, hiking app) to load it.
+- **Open or share a GPX file** with BLRando from another app (WhatsApp, mail, file manager, hiking app) to load it.
 - A **checkered flag** marks the end of the track when it doesn't come back to the start.
 - **Points of the GPX file**, on the phone and the watch: a parking point moves the **car** there, a finish
   point moves the **checkered flag** there, and photo stops show a **camera**. Touch one on the phone to see
