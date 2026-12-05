@@ -73,6 +73,7 @@ You need a watch with a **web browser** and Wi-Fi. Nothing to install on the wat
 4. On the watch, open the browser (**Internet** on Samsung watches), type this address, add it to the bookmarks, then tap **Open the map**.
 
 **Next times**: hotspot on, BLRando open, then open the bookmark on the watch.
+If the phone was restarted, its address has changed: the bookmark finds the phone again by itself after a few seconds.
 
 On the watch:
 

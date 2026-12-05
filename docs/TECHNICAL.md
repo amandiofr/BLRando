@@ -49,6 +49,14 @@ Several watches can share the phone (two hikers): each page picks a random id, s
 (`/frame?id=`) and messages. The phone draws images while at least one page that still polls has its screen on,
 and echoes each page's own last pan in `pans`. The view itself (zoom, pan, fit) is shared.
 
+The phone's hotspot address changes at each restart of the phone (Android picks a random range), so the
+bookmarked home page (`watch/home.html`) is kept by the watch browser in its AppCache (`/blrando.appcache`,
+changed at each install and with the language). When opened, it calls `/ping` (CORS) on its own address; if
+nothing answers, it reads the watch's IP through WebRTC and asks `/ping` on every address of that /24, 32 at a
+time with a 1.5 s timeout (images were too slow: the browser loads ~10 at once), then points
+**Open the map** at the phone it found. Found in about 12 s. The watch browser is Chrome 69: AppCache still
+works over plain HTTP, service workers don't.
+
 The page reloads itself when BLRando is updated (`ver` field). It only answers requests coming through the
 hotspot interface (or loopback, for `adb forward` tests), never a shared Wi-Fi.
 
