@@ -20,6 +20,8 @@ import java.util.concurrent.Executors
  * Only through the phone's own hotspot: on a shared Wi-Fi (home, office, hotel) anyone could
  * otherwise see the map with our position and start or stop the recording.
  *
+ *   GET /                  -> home page, kept by the watch browser (AppCache) to find the phone again
+ *   GET /blrando.appcache  -> its AppCache manifest
  *   GET /w                 -> redirect to the watch interface
  *   GET /watch/<file>      -> watch interface (index.html, style.css, main.js, link.js), bundled as assets
  *   GET /frame, /beat      -> last map frame / last heartbeat (JSON, see WatchFeed)
@@ -98,6 +100,9 @@ object WatchServer {
                 when {
                     // Home: a plain page the watch browser can bookmark, with a button to the map
                     route == "/" -> home(ctx, out)
+                    route == "/blrando.appcache" -> manifest(ctx, out)
+                    // The kept home page looks for the phone with it, from its old address (CORS)
+                    route == "/ping" -> send(out, 200, "text/plain", "BLRando".toByteArray(), cors = true)
                     route == "/w" || route == "/w/" -> redirect(out, "/watch/index.html")
                     route == "/frame" -> { wakeFeed(ctx, pageId(query)); send(out, 200, "application/json", lastFrame.toByteArray()) }
                     route == "/beat" -> { wakeFeed(ctx, pageId(query)); send(out, 200, "application/json", lastBeat.toByteArray()) }
@@ -163,12 +168,27 @@ object WatchServer {
         send(out, 200, type, bytes)
     }
 
-    /** Home page with its texts in the phone's language. */
+    /** Home page with its texts in the phone's language (some go into JavaScript strings: no double quote). */
     private fun home(ctx: Context, out: OutputStream) {
+        fun text(id: Int) = ctx.getString(id).replace("\\", "").replace("\"", "'").replace("<", "")
         val html = ctx.assets.open("watch/home.html").use { it.readBytes() }.toString(Charsets.UTF_8)
-            .replace("{{open_map}}", ctx.getString(R.string.home_open_map))
-            .replace("{{bookmark}}", ctx.getString(R.string.home_bookmark))
-        send(out, 200, "text/html; charset=utf-8", html.toByteArray())
+            .replace("{{open_map}}", text(R.string.home_open_map))
+            .replace("{{bookmark}}", text(R.string.home_bookmark))
+            .replace("{{searching}}", text(R.string.home_searching))
+            .replace("{{not_found}}", text(R.string.home_not_found))
+        // Not "no-store": the watch browser must be allowed to keep it in its AppCache
+        send(out, 200, "text/html; charset=utf-8", html.toByteArray(), "no-cache")
+    }
+
+    /**
+     * AppCache manifest of the home page. It changes with each install of BLRando and with the
+     * language, so the watch then takes the new page; everything else still comes from the network.
+     */
+    private fun manifest(ctx: Context, out: OutputStream) {
+        val installed = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime } catch (_: Exception) { 0L }
+        val lang = ctx.resources.configuration.locales[0].toLanguageTag()
+        val body = "CACHE MANIFEST\n# $installed $lang\nNETWORK:\n*\n"
+        send(out, 200, "text/cache-manifest", body.toByteArray(), "no-cache")
     }
 
     private fun redirect(out: OutputStream, to: String) {
@@ -176,10 +196,10 @@ object WatchServer {
         out.flush()
     }
 
-    private fun send(out: OutputStream, code: Int, type: String, body: ByteArray) {
+    private fun send(out: OutputStream, code: Int, type: String, body: ByteArray, cache: String = "no-store", cors: Boolean = false) {
         val status = when (code) { 200 -> "OK"; 204 -> "No Content"; else -> "Not Found" }
         out.write(("HTTP/1.1 $code $status\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\n" +
-            "Cache-Control: no-store\r\nConnection: close\r\n\r\n").toByteArray())
+            "Cache-Control: $cache\r\n" + (if (cors) "Access-Control-Allow-Origin: *\r\n" else "") + "Connection: close\r\n\r\n").toByteArray())
         out.write(body)
         out.flush()
     }

@@ -1,5 +1,7 @@
 <!DOCTYPE html>
-<html>
+<!-- manifest: the watch browser keeps this page (AppCache), so the bookmark still opens it after
+     the phone restarted and its hotspot got another address; the page then looks for the phone. -->
+<html manifest="/blrando.appcache">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, user-scalable=no" />
@@ -10,13 +12,114 @@
         h1 { margin: 60px 0 16px; font-size: 34px; }
         a.go { display: block; margin: 0 auto; width: 240px; padding: 22px 0; border-radius: 40px;
                background: #43A047; color: #fff; font-size: 30px; font-weight: bold; text-decoration: none; }
+        a.go.off { background: #3A5A3D; color: #9DB79F; }
         p { margin: 22px 50px 80px; font-size: 18px; color: #cfe8d0; }
     </style>
 </head>
 <body>
     <h1>BLRando</h1>
     <!-- {{...}}: texts in the phone's language, filled in by WatchServer -->
-    <a class="go" href="/watch/index.html">{{open_map}}</a>
-    <p>{{bookmark}}</p>
+    <a id="go" class="go off" href="#">{{open_map}}</a>
+    <p id="msg">{{searching}}</p>
+    <script>
+        // Old browser (Chrome 69 on Tizen): plain ES5 only
+        var PORT = 8765;
+        var TEXT = { bookmark: "{{bookmark}}", searching: "{{searching}}", notFound: "{{not_found}}" };
+        var go = document.getElementById("go"), msg = document.getElementById("msg");
+
+        // A newer page arrived with a BLRando update: use it at once
+        if (window.applicationCache) {
+            applicationCache.addEventListener("updateready", function () {
+                try { applicationCache.swapCache(); } catch (e) {}
+                location.reload();
+            });
+        }
+
+        /**
+         * Is BLRando answering at base (http://ip:port)? /ping allows other addresses (CORS).
+         * Not an image: the browser loads only ~10 images at once and waits seconds on each empty
+         * address; a request with a timeout is dropped, which frees its place at once.
+         */
+        function probe(base, cb, wait) {
+            var x = new XMLHttpRequest(), done = false;
+            function end(ok) { if (!done) { done = true; cb(ok); } }
+            x.onload = function () { end(x.status === 200 && x.responseText === "BLRando"); };
+            x.onerror = x.ontimeout = x.onabort = function () { end(false); };
+            x.open("GET", base + "/ping?" + Date.now());
+            x.timeout = wait || 3000;
+            x.send();
+        }
+
+        /** The watch's own IPv4 address, read from WebRTC (no mDNS hiding in this browser). */
+        function ownIp(cb) {
+            var P = window.RTCPeerConnection || window.webkitRTCPeerConnection, done = false;
+            function end(ip) { if (!done) { done = true; try { pc.close(); } catch (e) {} cb(ip); } }
+            if (!P) return cb(null);
+            var pc;
+            try {
+                pc = new P({ iceServers: [] });
+                pc.createDataChannel("x");
+                pc.onicecandidate = function (e) {
+                    var m = e.candidate && /(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/.exec(e.candidate.candidate);
+                    if (m) end(m[1]);
+                };
+                pc.createOffer().then(function (o) { return pc.setLocalDescription(o); })["catch"](function () { end(null); });
+            } catch (e) { return cb(null); }
+            setTimeout(function () { end(null); }, 3000);
+        }
+
+        /**
+         * Asks every address of the watch's network (the phone's hotspot), 32 at a time (the
+         * browser's limit); first answer wins. A phone answers in a few ms, an empty address never.
+         */
+        function scan(ip, cb) {
+            var prefix = ip.split(".").slice(0, 3).join("."), todo = [], running = 0, found = false;
+            for (var i = 1; i < 255; i++) if (prefix + "." + i !== ip) todo.push("http://" + prefix + "." + i + ":" + PORT);
+            function next() {
+                while (!found && running < 32 && todo.length) {
+                    running++;
+                    var base = todo.shift();
+                    probe(base, function (base) {
+                        return function (ok) {
+                            running--;
+                            if (found) return;
+                            if (ok) { found = true; return cb(base); }
+                            if (!todo.length && !running) return cb(null);
+                            next();
+                        };
+                    }(base), 1500);
+                }
+            }
+            next();
+        }
+
+        function found(base) {
+            go.href = base + "/watch/index.html";
+            go.className = "go";
+            msg.textContent = TEXT.bookmark;
+        }
+
+        function search() {
+            go.className = "go off"; go.href = "#";
+            msg.textContent = TEXT.searching;
+            var here = location.protocol + "//" + location.host;
+            probe(here, function (ok) {
+                if (ok) return found(here);
+                ownIp(function (ip) {
+                    if (!ip) return lost();
+                    scan(ip, function (base) { if (base) found(base); else lost(); });
+                });
+            });
+        }
+
+        // Not found (hotspot off, BLRando closed...): try again until it shows up
+        function lost() {
+            msg.textContent = TEXT.notFound;
+            setTimeout(search, 5000);
+        }
+
+        go.onclick = function () { return go.className === "go"; };
+        search();
+    </script>
 </body>
 </html>

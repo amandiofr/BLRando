@@ -63,4 +63,6 @@
 
     <string name="home_open_map">Ouvrir la carte</string>
     <string name="home_bookmark">Ajoute cette page aux favoris d\'Internet pour la retrouver.</string>
+    <string name="home_searching">Recherche du téléphone…</string>
+    <string name="home_not_found">Téléphone introuvable : vérifie que son point d\'accès et BLRando sont allumés.</string>
 </resources>

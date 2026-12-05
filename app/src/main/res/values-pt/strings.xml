@@ -63,4 +63,6 @@
 
     <string name="home_open_map">Abrir o mapa</string>
     <string name="home_bookmark">Adiciona esta página aos favoritos do Internet para a voltares a encontrar.</string>
+    <string name="home_searching">À procura do telemóvel…</string>
+    <string name="home_not_found">Telemóvel não encontrado: verifica se o ponto de acesso e o BLRando estão ligados.</string>
 </resources>

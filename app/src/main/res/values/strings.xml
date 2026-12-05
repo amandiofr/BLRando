@@ -69,4 +69,6 @@
     <!-- Watch home page (watch/home.html) -->
     <string name="home_open_map">Open the map</string>
     <string name="home_bookmark">Add this page to the Internet bookmarks to find it again.</string>
+    <string name="home_searching">Looking for the phone…</string>
+    <string name="home_not_found">Phone not found: check that its hotspot and BLRando are on.</string>
 </resources>

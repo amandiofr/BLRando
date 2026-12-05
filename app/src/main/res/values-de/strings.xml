@@ -63,4 +63,6 @@
 
     <string name="home_open_map">Karte öffnen</string>
     <string name="home_bookmark">Füge diese Seite zu den Lesezeichen von Internet hinzu, um sie wiederzufinden.</string>
+    <string name="home_searching">Telefon wird gesucht…</string>
+    <string name="home_not_found">Telefon nicht gefunden: Prüfe, ob sein Hotspot und BLRando eingeschaltet sind.</string>
 </resources>
