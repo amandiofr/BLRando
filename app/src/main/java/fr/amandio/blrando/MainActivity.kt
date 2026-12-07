@@ -290,6 +290,9 @@ class MainActivity : Activity() {
         map.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { downX = ev.x; downY = ev.y }
+                // osmdroid starts the fling without asking for a redraw: the map stood still until
+                // something else redrew it (~170 ms), then jumped ahead. Redraw on the next frame.
+                MotionEvent.ACTION_UP -> map.postInvalidateOnAnimation()
                 MotionEvent.ACTION_MOVE -> if (ev.pointerCount == 1 && hypot(ev.x - downX, ev.y - downY) > slop) {
                     if (follow) setFollow(false)
                     userPanned = true
