@@ -9,6 +9,7 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
@@ -34,6 +35,7 @@ import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import android.view.HapticFeedbackConstants
 import org.osmdroid.events.MapEventsReceiver
+import org.osmdroid.views.Projection
 import org.osmdroid.views.overlay.CopyrightOverlay
 import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
@@ -701,7 +703,18 @@ class MainActivity : Activity() {
         refLines.forEach { map.overlays.remove(it) }
         refLines.clear()
         for (seg in Session.reference) {
-            val line = Polyline().apply {
+            val line = object : Polyline() {
+                // White chevrons along the line: which way to walk it (a loop has no flag)
+                override fun draw(c: Canvas, pj: Projection) {
+                    super.draw(c, pj)
+                    val pts = actualPoints
+                    val xs = DoubleArray(pts.size); val ys = DoubleArray(pts.size)
+                    val px = android.graphics.Point()
+                    pts.forEachIndexed { i, g -> pj.toPixels(g, px); xs[i] = px.x.toDouble(); ys[i] = px.y.toDouble() }
+                    val w = c.width + 50.0; val h = c.height + 50.0
+                    refArrows.draw(c, xs, ys) { x, y -> x > -50 && y > -50 && x < w && y < h }
+                }
+            }.apply {
                 infoWindow = null
                 outlinePaint.color = 0xFFD81B60.toInt()
                 outlinePaint.strokeWidth = dp(6f)
@@ -715,6 +728,9 @@ class MainActivity : Activity() {
         drawEnds()
         map.invalidate()
     }
+
+    /** Direction chevrons of the reference track (same look on the watch, see WatchRenderer). */
+    private val refArrows by lazy { DirectionArrows(h = dp(2.6f), strokeWidth = dp(2.2f), step = dp(70f), window = dp(12f)) }
 
     /**
      * Car at the start of the reference track (or at the GPX parking point), checkered flag at its end

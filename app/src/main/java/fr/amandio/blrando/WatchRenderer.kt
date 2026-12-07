@@ -48,6 +48,8 @@ class WatchRenderer {
         strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
     private val tilePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    /** White chevrons along the reference track, pointing the way to walk it (as on the phone). */
+    private val arrows = DirectionArrows(h = 3.2f, strokeWidth = 2.8f, step = ARROW_STEP.toFloat(), window = 15f)
 
     class Snapshot(
         val center: GeoPoint,
@@ -139,6 +141,7 @@ class WatchRenderer {
         }
 
         drawLines(c, s.reference, n, worldTile, cx, cy, refPaint)
+        drawArrows(c, s.reference, n, worldTile, cx, cy, s.size)
         drawLines(c, s.trail, n, worldTile, cx, cy, trailPaint)
         s.marker?.let {
             val x = (worldX(it.longitude, n, worldTile) - cx).toFloat()
@@ -185,6 +188,16 @@ class WatchRenderer {
         c.drawPath(path, paint)
     }
 
+    /** Direction chevrons of [lines]; only those on the image (a circle: the watch may turn it). */
+    private fun drawArrows(c: Canvas, lines: List<List<GeoPoint>>, n: Int, tilePx: Double, cx: Double, cy: Double, size: Int) {
+        val limit = size * 0.75
+        for (line in lines) {
+            val xs = DoubleArray(line.size) { worldX(line[it].longitude, n, tilePx) - cx }
+            val ys = DoubleArray(line.size) { worldY(line[it].latitude, n, tilePx) - cy }
+            arrows.draw(c, xs, ys) { x, y -> Math.hypot(x, y) < limit }
+        }
+    }
+
     private fun tile(index: Long): Bitmap? {
         tiles.get(index)?.let { return it }
         val now = System.currentTimeMillis()
@@ -207,6 +220,8 @@ class WatchRenderer {
         /** Tiles drawn larger than their 256 px so labels stay readable on the watch. */
         const val TILE_PX = 256.0 * 1.4
         const val JPEG_QUALITY = 70
+        /** Pixels between two direction chevrons on the reference track. */
+        const val ARROW_STEP = 70.0
 
         fun worldX(lon: Double, n: Int, tile: Double) = (lon + 180.0) / 360.0 * n * tile
 
