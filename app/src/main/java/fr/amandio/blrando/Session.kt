@@ -51,14 +51,19 @@ object Session {
     val watchBatts = java.util.concurrent.ConcurrentHashMap<String, Int>()
     val watchModels = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    /** A watch screen is on: map images are only drawn and sent then (battery). True until a watch says otherwise. */
+    /**
+     * A watch screen is on: map images are only drawn and sent then (battery). A page counts while it keeps
+     * asking (every second, see watch/link.js) and has not said its screen is off: a watch with its screen
+     * off freezes its page, which then stops asking, with or without telling. No watch page: no images.
+     */
     val watchScreenOn: Boolean
         get() {
             val now = System.currentTimeMillis()
-            // A page that stopped asking (closed, watch off), or never asked (adb tests), no longer counts
-            val live = watchScreens.filterKeys { id -> watchPolls[id]?.let { now - it < WatchFeed.GONE_MS } ?: false }
-            return live.isEmpty() || live.values.any { it }
+            return watchPolls.any { (id, t) -> now - t < SCREEN_STALE_MS && watchScreens[id] != false }
         }
+
+    /** A watch page that has not asked for this long has its screen off (or is gone). */
+    const val SCREEN_STALE_MS = 15_000L
 
     /** The GPS service must run while either switch is on, or while the watch app is open. */
     val active get() = guiding || recording || watchConnected

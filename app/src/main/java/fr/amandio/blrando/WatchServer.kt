@@ -134,7 +134,10 @@ object WatchServer {
     private fun wakeFeed(ctx: Context, id: String) {
         val now = System.currentTimeMillis()
         lastPoll = now
+        val asleep = !Session.watchScreenOn
         Session.watchPolls[id] = now
+        // The first watch screen back on (its page asks again): a new map at once, not at the next tick
+        if (asleep && Session.watchScreenOn) TrackingService.feed?.let { feed -> main.post { feed.requestFrame() } }
         if (TrackingService.feed != null) return
         if (now - lastWake < 10_000) return
         lastWake = now
