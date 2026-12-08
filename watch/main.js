@@ -173,7 +173,9 @@
         if (inBrowser && !compassSeen && gpsHeading !== null) compass = gpsHeading;
         var c = fitView ? 0 : compass % 360;
         // panX/panY: finger offset, until the phone sends the moved map
-        $('map').style.transform = 'translate(' + panX + 'px,' + panY + 'px) rotate(' + (-c) + 'deg)';
+        var t = 'translate(' + panX + 'px,' + panY + 'px) rotate(' + (-c) + 'deg)';
+        $('map').style.transform = t;
+        $('map2').style.transform = t;
         $('northRing').style.transform = 'rotate(' + (-c) + 'deg)';
         // North near the top: hide the "N" (the triangle stays) so it doesn't cover the time
         var fromTop = Math.abs(((c % 360) + 540) % 360 - 180); // degrees between north and the top, 0..180
@@ -397,16 +399,34 @@
         // The frame's status too (view mode "fit", heading: they set how the image is turned): applied with
         // its image, otherwise the old image would show turned the new way for a moment
         function apply() {
-            $('map').onload = $('map').onerror = null;
             panAcked(ack);
             ends.car = car; ends.flag = flag; ends.photos = photos;
             onStatus(m);
         }
         var src = m.img ? 'data:image/jpeg;base64,' + m.img : m.src;
-        if (!src || src === $('map').getAttribute('src')) { apply(); return; }
-        $('map').onload = $('map').onerror = apply;
-        $('map').src = src;
+        var front = shownMap();
+        if (!src || src === front.getAttribute('src')) { apply(); return; }
+        // The new image already includes our drag: if it showed before apply() took the drag out of the
+        // finger offset, the map would flash moved twice. So it is decoded in the hidden image, then the
+        // swap and apply() happen in the same script turn, painted together.
+        var back = front.id === 'map' ? $('map2') : $('map');
+        var seq = ++frameSeq;
+        function swap() {
+            if (seq !== frameSeq) return; // a newer frame is on its way
+            back.onload = back.onerror = null;
+            apply();
+            back.classList.remove('hidden');
+            front.classList.add('hidden');
+        }
+        if (back.getAttribute('src') === src) { swap(); return; } // already there: no new 'load' would come
+        back.onload = back.onerror = function () {
+            if (back.decode) back.decode().then(swap, swap); else swap();
+        };
+        back.src = src;
     }
+    var frameSeq = 0;
+    /** The map image on screen (the other one receives the next image). */
+    function shownMap() { return $('map').classList.contains('hidden') ? $('map2') : $('map'); }
 
     Link.onMessage(function (m) {
         if (m.t === 'frame') onFrame(m);

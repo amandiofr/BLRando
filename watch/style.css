@@ -3,8 +3,9 @@ html, body { margin: 0; width: 100%; height: 100%; background: #E8E4D8; color: #
 
 /* The phone sends a 540 px image (more than the screen): shown at its own size, centered, so a finger drag
    reveals more map rather than the image's corners */
-#map { position: fixed; left: calc(50% - 270px); top: calc(50% - 270px); width: 540px; height: 540px;
+.mapimg { position: fixed; left: calc(50% - 270px); top: calc(50% - 270px); width: 540px; height: 540px;
        transform-origin: 50% 50%; will-change: transform; }
+.mapimg.hidden { visibility: hidden; }
 
 /* North marker: a ring the size of the screen, turned so its top points to north */
 #northRing { position: fixed; top: 0; left: 0; right: 0; bottom: 0; pointer-events: none; will-change: transform; z-index: 5; }

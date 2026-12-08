@@ -9,7 +9,9 @@
 <body>
     <!-- Map image drawn by the phone (360x360: map, tracks, arrow) -->
     <!-- North-up map from the phone, turned by the watch compass so it stays aligned with the ground -->
-    <img id="map" alt="" />
+    <!-- Two images: the next one is decoded behind, then swapped with the finger offset in one go -->
+    <img id="map" class="mapimg" alt="" />
+    <img id="map2" class="mapimg hidden" alt="" />
 
     <!-- North marker on the rim, turns with the compass -->
     <div id="northRing">
