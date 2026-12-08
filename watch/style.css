@@ -1,9 +1,9 @@
 html, body { margin: 0; width: 100%; height: 100%; background: #E8E4D8; color: #fff; /* paper colour, like missing tiles */
              font-family: sans-serif; overflow: hidden; }
 
-/* The phone sends a 540 px image (more than the screen): shown at its own size, centered, so a finger drag
+/* The phone sends a 720 px image (more than the screen): shown at its own size, centered, so a finger drag
    reveals more map rather than the image's corners */
-.mapimg { position: fixed; left: calc(50% - 270px); top: calc(50% - 270px); width: 540px; height: 540px;
+.mapimg { position: fixed; left: calc(50% - 360px); top: calc(50% - 360px); width: 720px; height: 720px;
        transform-origin: 50% 50%; will-change: transform; }
 .mapimg.hidden { visibility: hidden; }
 
