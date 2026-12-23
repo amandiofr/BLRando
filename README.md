@@ -94,7 +94,8 @@ For your privacy, the phone only talks to the watch through its own hotspot, nev
   its name. They are read from the waypoint symbol: "Parking", "Flag" (or "Finish"), "Scenic Area"
   (or "Photo", "Lookout", "Viewpoint"), as written by Garmin and most hiking apps.
 - **Lifebuoy**: three long vibrations when you are more than 50 m from the track, repeated every minute,
-  and one short vibration when you are back on it.
+  and one short vibration when you are back on it. Five short vibrations mean that the GPS is lost: BLRando
+  can't tell any more whether you are on the track.
 - **Recording**: saved every 30 s, so nothing is lost if the phone dies. When you stop, you can share the file.
   The time at the top then shows distance · duration · time; the duration includes breaks.
 - **Compass button**: a red and white needle when north is up, an orange arrow when the map turns as you walk.
