@@ -27,6 +27,7 @@
     <string name="hotspot_off">Point d\'accès éteint : active le point d\'accès mobile du téléphone et connectes-y la montre.\n\nPour ta sécurité, la montre n\'est servie que par le point d\'accès, jamais par un Wi-Fi partagé.</string>
 
     <string name="off_track">⚠ Hors trace · %1$s m</string>
+    <string name="gps_lost">⚠ GPS perdu</string>
     <string name="map_heading_up">Carte dans le sens de la marche</string>
     <string name="map_north_up">Carte orientée nord</string>
     <string name="buoy_on">Bouée activée</string>
@@ -35,6 +36,9 @@
     <string name="stop">Arrêter</string>
     <string name="track_too_short">Trace trop courte, rien n\'a été enregistré</string>
     <string name="track_saved">Trace enregistrée : %1$s km\nTéléchargements/BLRando/%2$s.gpx</string>
+    <string name="save_failed">⚠ La trace ne s\'enregistre pas</string>
+    <string name="save_failed_text">La trace n\'a pas pu être enregistrée. Vérifie l\'espace de stockage libre du téléphone, puis réessaie.</string>
+    <string name="retry">Réessayer</string>
     <string name="share">Partager</string>
     <string name="track_subject">Trace %1$s</string>
     <string name="share_track">Partager la trace</string>

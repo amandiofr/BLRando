@@ -12,6 +12,7 @@ import org.json.JSONObject
  * Debug builds only.
  * Fake GPS fix, as if it came from the tracking service:
  *   adb shell am broadcast -a fr.amandio.blrando.DEBUG_FIX -p fr.amandio.blrando --ef lat 48.5834 --ef lon 7.7458
+ *   optional: --ef acc 40 (accuracy in m, 4 by default), --ef alt 200 (GPS altitude in m)
  * Watch bezel (zoom +1 / -1):
  *   adb shell am broadcast -a fr.amandio.blrando.DEBUG_ZOOM -p fr.amandio.blrando --ei delta 1
  * Fixed arrow direction for screenshots (-1 = back to normal):
@@ -26,12 +27,16 @@ class DebugFixReceiver : BroadcastReceiver() {
                 val loc = Location(LocationManager.GPS_PROVIDER).apply {
                     latitude = intent.getFloatExtra("lat", 0f).toDouble()
                     longitude = intent.getFloatExtra("lon", 0f).toDouble()
-                    accuracy = 4f
+                    accuracy = intent.getFloatExtra("acc", 4f)
+                    if (intent.hasExtra("alt")) altitude = intent.getFloatExtra("alt", 0f).toDouble()
+                    elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos()
                     // Simulated clock, 10 s per fix: a burst of fixes looks like a walk, not a jump
                     val now = System.currentTimeMillis()
                     fakeTime = if (now - fakeTime > 600_000) now else fakeTime + 10_000
                     time = fakeTime
                 }
+                // Real fixes go through the service, which looks the sea level up from them
+                if (loc.hasAltitude()) (geoid ?: Geoid(context.applicationContext).also { geoid = it }).onFix(loc)
                 Session.onFix(loc, fromService = true)
             }
             ACTION_ZOOM -> TrackingService.feed?.onZoom(intent.getIntExtra("delta", 0))
@@ -83,6 +88,7 @@ class DebugFixReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_NOTIF = "fr.amandio.blrando.DEBUG_NOTIF"
         private var fakeTime = 0L
+        private var geoid: Geoid? = null
         const val ACTION_FIX = "fr.amandio.blrando.DEBUG_FIX"
         const val ACTION_ZOOM = "fr.amandio.blrando.DEBUG_ZOOM"
         const val ACTION_MSG = "fr.amandio.blrando.DEBUG_MSG"

@@ -30,6 +30,7 @@
     <string name="hotspot_off">Hotspot off: turn on the phone\'s mobile hotspot and connect the watch to it.\n\nFor your safety, the watch is only served through the hotspot, never through a shared Wi-Fi.</string>
 
     <string name="off_track">⚠ Off track · %1$s m</string>
+    <string name="gps_lost">⚠ GPS lost</string>
     <string name="map_heading_up">Map turns with your walking direction</string>
     <string name="map_north_up">Map with north up</string>
     <string name="buoy_on">Lifebuoy on</string>
@@ -38,6 +39,9 @@
     <string name="stop">Stop</string>
     <string name="track_too_short">Track too short, nothing was saved</string>
     <string name="track_saved">Track saved: %1$s km\nDownload/BLRando/%2$s.gpx</string>
+    <string name="save_failed">⚠ The track cannot be saved</string>
+    <string name="save_failed_text">The track could not be saved. Check the free storage of the phone, then try again.</string>
+    <string name="retry">Try again</string>
     <string name="share">Share</string>
     <string name="track_subject">Track %1$s</string>
     <string name="share_track">Share the track</string>

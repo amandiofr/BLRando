@@ -10,6 +10,7 @@
  *   { t:"vibrate", pattern:[...] }
  * Messages to the phone:
  *   { t:"zoom", delta:+1|-1 }   { t:"hello" }
+ *   Each one carries this page's id and a number (n): sent again when it gets no answer, done once by the phone.
  *
  * On the watch: Samsung Accessory (SAP) — to be written once the certificate works.
  * In the browser preview: a fake phone that sends a sample map.
@@ -67,18 +68,19 @@ var Link = (function () {
         setTimeout(frame, 800);
         setInterval(frame, 5000);
         return {
-            send: function (msg) {
+            send: function (msg, done) {
                 if (msg.t === 'zoom') { zoom = Math.max(10, Math.min(18, zoom + msg.delta)); frame(); }
+                if (done) done(true);
             }
         };
     }
 
     /* Preview served by watch-preview/bridge.py: live frames from the real phone over adb */
     function bridge() {
-        var last = {};
+        var last = {}; // last answer for each path, without its parameters
         function poll(path) {
             var x = new XMLHttpRequest();
-            x.open('GET', path, true);
+            x.open('GET', path + q(), true);
             // A request stuck by a Wi-Fi hiccup is dropped, so it doesn't hold up the next ones
             x.timeout = 8000;
             x.onload = function () {
@@ -89,16 +91,43 @@ var Link = (function () {
             };
             x.send();
         }
-        // Our battery level travels with each poll, so the phone can show every watch's battery in the menus
-        function q() { return '?id=' + ID + (battery >= 0 ? '&batt=' + battery : ''); }
-        setInterval(function () { poll('/frame' + q()); poll('/beat' + q()); }, 1000);
-        poll('/frame' + q());
+        // Travel with each poll: our screen state (the phone only draws maps for a screen that is on), and our
+        // battery level, so the phone can show every watch's battery in the menus
+        function q() { return '?id=' + ID + '&on=' + (document.hidden ? 0 : 1) + (battery >= 0 ? '&batt=' + battery : ''); }
+        setInterval(function () { poll('/frame'); poll('/beat'); }, 1000);
+        poll('/frame');
+
+        // Messages to the phone, one at a time and in order. The Wi-Fi may drop one (the watch just woke up...):
+        // sent again until the phone answers, then given up after GIVE_UP_MS, and 'done' tells which.
+        var GIVE_UP_MS = 15000, RETRY_MS = 700;
+        var queue = [], sending = false;
+        var number = Date.now(); // goes on from the clock: a reloaded page with the same id (?as=) never uses one twice
+
+        function next() {
+            if (!queue.length) { sending = false; return; }
+            sending = true;
+            var m = queue[0], x = new XMLHttpRequest(), over = false;
+            function end(ok) {
+                if (over) return;
+                over = true;
+                if (!ok && Date.now() - m.at < GIVE_UP_MS) { setTimeout(next, RETRY_MS); return; }
+                queue.shift();
+                if (m.done) try { m.done(ok); } catch (e) { /* the next messages still go */ }
+                next();
+            }
+            x.open('GET', '/msg?b=' + encodeURIComponent(btoa(unescape(encodeURIComponent(m.text)))), true);
+            x.timeout = 4000;
+            x.onload = function () { end(x.status === 204); };
+            x.onerror = x.ontimeout = x.onabort = function () { end(false); };
+            x.send();
+        }
+
         return {
-            // Any watch message goes to the phone (base64 JSON -> adb broadcast -> WatchLink)
-            send: function (msg) {
-                var x = new XMLHttpRequest();
-                x.open('GET', '/msg?b=' + encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify(msg))))), true);
-                x.send();
+            // Any watch message goes to the phone (base64 JSON -> WatchServer -> WatchLink)
+            send: function (msg, done) {
+                msg.n = ++number;
+                queue.push({ text: JSON.stringify(msg), done: done, at: Date.now() });
+                if (!sending) next();
             }
         };
     }
@@ -111,6 +140,7 @@ var Link = (function () {
         /** Battery of this watch in percent, -1 if unknown. */
         battery: function () { return battery; },
         onMessage: function (h) { handlers.push(h); },
-        send: function (msg) { msg.id = ID; if (transport) transport.send(msg); }
+        /** Sends [msg]; done(true) once the phone has it, done(false) when it could not be reached. */
+        send: function (msg, done) { msg.id = ID; if (transport) transport.send(msg, done); }
     };
 })();

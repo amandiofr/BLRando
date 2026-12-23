@@ -95,7 +95,11 @@ object Gpx {
         return Track(name, segments.filter { it.size >= 2 }, pois)
     }
 
-    fun write(out: OutputStream, name: String, points: List<TrailPoint>) {
+    /**
+     * [geoid]: height of the sea level above the ellipsoid (see [Geoid]), to write altitudes above the sea.
+     * Unknown (null): no altitude at all rather than one that is wrong by tens of meters.
+     */
+    fun write(out: OutputStream, name: String, points: List<TrailPoint>, geoid: Double?) {
         val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }
@@ -107,7 +111,7 @@ object Gpx {
             if (tp.segStart && i > 0) sb.append("    </trkseg>\n    <trkseg>\n")
             val p = tp.point
             sb.append(String.format(Locale.US, "      <trkpt lat=\"%.7f\" lon=\"%.7f\">", p.latitude, p.longitude))
-            if (p.altitude != 0.0) sb.append(String.format(Locale.US, "<ele>%.1f</ele>", p.altitude))
+            if (geoid != null && p.altitude != 0.0) sb.append(String.format(Locale.US, "<ele>%.1f</ele>", p.altitude - geoid))
             sb.append("<time>").append(iso.format(Date(tp.time))).append("</time></trkpt>\n")
         }
         sb.append("    </trkseg>\n  </trk>\n</gpx>\n")

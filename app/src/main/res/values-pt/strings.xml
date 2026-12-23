@@ -27,6 +27,7 @@
     <string name="hotspot_off">Ponto de acesso desligado: ativa o ponto de acesso móvel do telemóvel e liga-lhe o relógio.\n\nPara tua segurança, o relógio só é servido pelo ponto de acesso, nunca por um Wi-Fi partilhado.</string>
 
     <string name="off_track">⚠ Fora do trilho · %1$s m</string>
+    <string name="gps_lost">⚠ GPS perdido</string>
     <string name="map_heading_up">Mapa no sentido da marcha</string>
     <string name="map_north_up">Mapa orientado a norte</string>
     <string name="buoy_on">Boia ativada</string>
@@ -35,6 +36,9 @@
     <string name="stop">Parar</string>
     <string name="track_too_short">Trilho demasiado curto, nada foi guardado</string>
     <string name="track_saved">Trilho guardado: %1$s km\nTransferências/BLRando/%2$s.gpx</string>
+    <string name="save_failed">⚠ O trilho não está a ser guardado</string>
+    <string name="save_failed_text">Não foi possível guardar o trilho. Verifica o espaço livre do telemóvel e tenta outra vez.</string>
+    <string name="retry">Tentar outra vez</string>
     <string name="share">Partilhar</string>
     <string name="track_subject">Trilho %1$s</string>
     <string name="share_track">Partilhar o trilho</string>

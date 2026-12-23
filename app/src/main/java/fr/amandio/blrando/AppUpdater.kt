@@ -18,7 +18,7 @@ import java.net.URL
 
 /**
  * Self-update from the latest release of the public repo amandiofr/BLRando (same idea as BLBrowser).
- * Checked when the app is opened for the first time of the day, never while recording (installing restarts the app).
+ * Checked when the app is opened for the first time of the day, never during a hike (installing restarts the app).
  * Release builds only: a debug build is signed with another key and could not take the update anyway.
  */
 object AppUpdater {
@@ -27,9 +27,12 @@ object AppUpdater {
     private const val LAST_CHECK_DAY = "lastCheckDay"
     private const val ACTION_STATUS = "fr.amandio.blrando.INSTALL_STATUS"
 
+    /** Recording or lifebuoy on: installing would switch them off. */
+    private val hiking get() = Session.recording || Session.guiding
+
     fun checkDaily(activity: Activity) {
         if (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) return
-        if (Session.recording) return
+        if (hiking) return
         val prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         // First opening of the day (calendar day), whether or not the check works
         val today = java.time.LocalDate.now().toString()
@@ -51,7 +54,7 @@ object AppUpdater {
                 val page = release.getString("html_url")
                 val notes = release.optString("body").trim()
                 activity.runOnUiThread {
-                    if (!activity.isFinishing && !activity.isDestroyed && !Session.recording) {
+                    if (!activity.isFinishing && !activity.isDestroyed && !hiking) {
                         offer(activity, latest, current, notes, apkUrl, page)
                     }
                 }
@@ -103,6 +106,8 @@ object AppUpdater {
                             session.fsync(out)
                         }
                     } finally { conn.disconnect() }
+                    // The download may have been long: a hike started meanwhile goes first
+                    if (hiking) { postpone(app, sessionId); return@Thread }
                     val status = PendingIntent.getBroadcast(app, sessionId,
                         Intent(ACTION_STATUS).setPackage(app.packageName),
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
@@ -115,6 +120,13 @@ object AppUpdater {
                 activity.runOnUiThread { openPage(activity, page) }
             }
         }.start()
+    }
+
+    /** Gives up this update; offered again at the next opening of the app. */
+    private fun postpone(app: Context, sessionId: Int) {
+        Log.i("BLRando", "update postponed: hike in progress")
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(LAST_CHECK_DAY).apply()
+        try { app.packageManager.packageInstaller.abandonSession(sessionId) } catch (_: Exception) { }
     }
 
     private var receiverRegistered = false
@@ -133,7 +145,9 @@ object AppUpdater {
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
-                PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                PackageInstaller.STATUS_PENDING_USER_ACTION -> if (hiking) {
+                    postpone(context, intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1))
+                } else {
                     val confirm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
                         intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                     else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)

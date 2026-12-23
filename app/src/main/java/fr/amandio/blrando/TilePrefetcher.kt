@@ -45,6 +45,11 @@ object TilePrefetcher {
         job = Thread { run(app, lines) }.apply { isDaemon = true; start() }
     }
 
+    /** Fetches what is still missing around a track already used before, unless a download is under way. */
+    fun resume(ctx: Context, lines: List<List<GeoPoint>>) {
+        if (job?.isAlive != true && lines.isNotEmpty()) start(ctx, lines)
+    }
+
     private fun run(ctx: Context, lines: List<List<GeoPoint>>) {
         val source = App.OPEN_TOPO_MAP as OnlineTileSourceBase
         if (!online(ctx)) return

@@ -6,12 +6,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
-import android.graphics.drawable.BitmapDrawable
 import android.util.Base64
-import android.util.LruCache
 import org.json.JSONObject
-import org.osmdroid.tileprovider.modules.SqlTileWriter
-import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.util.MapTileIndex
 import java.io.ByteArrayOutputStream
@@ -27,17 +23,9 @@ import kotlin.math.tan
  * recorded trail, north up. The watch turns it with its own compass and draws the arrow
  * itself, from the "heading" field.
  *
- * Works with the screen off (no MapView): tiles come from osmdroid's cache, missing ones
- * are downloaded one by one. Must run on a background thread.
+ * Works with the screen off (no MapView): tiles come from [WatchTiles]. Must run on a background thread.
  */
-class WatchRenderer {
-
-    private val source = App.OPEN_TOPO_MAP as OnlineTileSourceBase
-    private val writer = SqlTileWriter()
-    /** Decoded tiles, so consecutive frames don't re-read the database. */
-    private val tiles = LruCache<Long, Bitmap>(48)
-    /** Tiles that failed recently (no network...), not retried for a minute. */
-    private val failed = HashMap<Long, Long>()
+class WatchRenderer(private val tiles: WatchTiles) {
 
     private val refPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFD81B60.toInt(); style = Paint.Style.STROKE; strokeWidth = 7f
@@ -130,10 +118,11 @@ class WatchRenderer {
         val tx1 = floor((cx + r) / worldTile).toInt()
         val ty0 = floor((cy - r) / worldTile).toInt().coerceAtLeast(0)
         val ty1 = floor((cy + r) / worldTile).toInt().coerceAtMost(n - 1)
+        fun index(tx: Int, ty: Int) = MapTileIndex.getTileIndex(z, ((tx % n) + n) % n, ty)
+        val bitmaps = tiles.load((tx0..tx1).flatMap { tx -> (ty0..ty1).map { ty -> index(tx, ty) } }.distinct())
         val dst = Rect()
         for (tx in tx0..tx1) for (ty in ty0..ty1) {
-            val wrapped = ((tx % n) + n) % n
-            val bitmap = tile(MapTileIndex.getTileIndex(z, wrapped, ty)) ?: continue
+            val bitmap = bitmaps[index(tx, ty)] ?: continue
             val left = (tx * worldTile - cx).toInt()
             val top = (ty * worldTile - cy).toInt()
             dst.set(left, top, left + worldTile.toInt() + 1, top + worldTile.toInt() + 1)
@@ -196,19 +185,6 @@ class WatchRenderer {
             val ys = DoubleArray(line.size) { worldY(line[it].latitude, n, tilePx) - cy }
             arrows.draw(c, xs, ys) { x, y -> Math.hypot(x, y) < limit }
         }
-    }
-
-    private fun tile(index: Long): Bitmap? {
-        tiles.get(index)?.let { return it }
-        val now = System.currentTimeMillis()
-        failed[index]?.let { if (now - it < 60_000) return null }
-        var d = try { writer.loadTile(source, index) } catch (_: Exception) { null }
-        if (d == null && TilePrefetcher.download(source, writer, index) == TilePrefetcher.Result.OK) {
-            d = try { writer.loadTile(source, index) } catch (_: Exception) { null }
-        }
-        val b = (d as? BitmapDrawable)?.bitmap
-        if (b == null) failed[index] = now else { failed.remove(index); tiles.put(index, b) }
-        return b
     }
 
     companion object {

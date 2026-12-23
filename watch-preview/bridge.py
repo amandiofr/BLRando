@@ -125,7 +125,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             b = urllib.parse.parse_qs(url.query).get("b", [""])[0]
             if b:
                 print("watch ->", __import__("base64").b64decode(b).decode("utf-8", "replace"))
-                threading.Thread(target=broadcast, args=("DEBUG_MSG", "--es", "b64", b), daemon=True).start()
+                broadcast("DEBUG_MSG", "--es", "b64", b)  # before answering: the page's messages stay in order
             self.send_response(204)
             self.end_headers()
         elif url.path == "/zoom":

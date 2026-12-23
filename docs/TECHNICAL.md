@@ -21,9 +21,25 @@ build falls back to the debug key.
 `gradlew assembleRelease`, then a GitHub release on this repo: tag `vX.Y.Z` (= `versionName`), asset `BLRando.apk`.
 The README's download link points to `releases/latest/download/BLRando.apk`.
 
-`AppUpdater` checks `releases/latest` at the first opening of the app each day, never while recording, and only in
-release builds (a debug build is signed with another key). It offers the new version and installs it through a
-`PackageInstaller` session; if that fails, it opens the release page.
+`AppUpdater` checks `releases/latest` at the first opening of the app each day, never while recording or with the
+lifebuoy on, and only in release builds (a debug build is signed with another key). It offers the new version and
+installs it through a `PackageInstaller` session; if that fails, it opens the release page. A recording or lifebuoy
+started during the download goes first: the update is offered again at the next opening.
+
+## Recording and alerts
+
+- `RecordingFile` rewrites the GPX of Download/BLRando every 30 s and at the end. Rewriting empties a file first, so
+  each version goes to a copy in the app's storage before (`files/recordings`). A copy left there (app killed, storage
+  full) is put in the Download folder at the next opening. A stopped recording that could not be written stays in
+  memory and the app offers to try again.
+- Altitudes are above the sea: `Geoid` finds the height of the sea level above the GPS ellipsoid (Android 14+ table, or
+  the GPS chip's GGA sentences before). Unknown: no `<ele>` at all.
+- `TrackingService` vibrates as an alarm (the others may be muted in battery saver): three long pulses off track,
+  repeated every minute; five short ones when the GPS is lost (no fix better than 100 m for 60 s, or GPS switched
+  off), repeated every 5 min; one short pulse when it is over. Between 25 and 100 m, the accuracy is held against the
+  alert: it only starts when the hiker is off track for sure. The phone is kept awake while the lifebuoy is on.
+- Started by the watch with the app not on screen, the service needs the "allow all the time" location: this is
+  checked before starting it, since a service that then cannot use the location crashes the app.
 
 ## Languages
 
@@ -38,15 +54,18 @@ Samsung no longer issues the developer certificates a Tizen watch trusts, so a r
 on a Galaxy Watch 2018 any more. Instead, BLRando contains a small web server (`WatchServer`, port 8765).
 The watch's Internet browser displays a page (`watch/`, bundled as `assets/watch/`) that polls the phone:
 
-- `/frame`: a 360×360 map image drawn by the phone (`WatchRenderer`, `WatchFeed`), every 5 s while the watch
+- `/frame`: a 720×720 map image drawn by the phone (`WatchRenderer`, `WatchFeed`), every 5 s while the watch
   screen is on (15 s when the phone battery is low), and at once after a change. Also carries the pixel
-  positions of the track ends (car, checkered flag), placed by the watch so they stay upright;
+  positions of the track ends (car, checkered flag), placed by the watch so they stay upright. Missing tiles are
+  downloaded on another thread (`WatchTiles`): the image waits 1 s for them at most, then comes again as they arrive;
 - `/beat`: a small status every 10 s (recording, distance, off track, GPS lost, phone battery, sun and moon
   azimuth and altitude, moon phase, sunset time — `Sky`, SunCalc formulas);
-- `/msg?b=<base64 JSON>`: watch to phone messages (zoom, pan, menu commands), handled by `WatchLink`.
+- `/msg?b=<base64 JSON>`: watch to phone messages (zoom, pan, menu commands), handled by `WatchLink`. The watch sends
+  them one at a time, again every 0.7 s until it gets the 204 answer, and gives up after 15 s (alarm and message on
+  the watch). Each one has a growing number `n`, so the phone does it only once.
 
 Several watches can share the phone (two hikers): each page picks a random id, sent with its polls
-(`/frame?id=`) and messages. The phone draws images while at least one page that still polls has its screen on,
+(`/frame?id=`, with its screen state `on=0|1` and battery `batt=`) and messages. The phone draws images while at least one page that still polls has its screen on,
 and echoes each page's own last pan in `pans`. The view itself (zoom, pan, fit) is shared.
 
 The phone's hotspot address changes at each restart of the phone (Android picks a random range), so the
@@ -57,8 +76,8 @@ time with a 1.5 s timeout (images were too slow: the browser loads ~10 at once),
 **Open the map** at the phone it found. Found in about 12 s. The watch browser is Chrome 69: AppCache still
 works over plain HTTP, service workers don't.
 
-The page reloads itself when BLRando is updated (`ver` field). It only answers requests coming through the
-hotspot interface (or loopback, for `adb forward` tests), never a shared Wi-Fi.
+The page reloads itself when BLRando is updated (`ver` field). The server only answers devices connected to the
+hotspot, never a shared Wi-Fi nor another app of the phone. Debug builds also accept loopback, for `adb forward` tests.
 
 ## Zoom between the two screens
 
@@ -84,6 +103,19 @@ The debug build accepts fake GPS fixes and watch messages over adb (`app/src/deb
 adb shell am broadcast -a fr.amandio.blrando.DEBUG_FIX -p fr.amandio.blrando --ef lat 48.5834 --ef lon 7.7458
 adb shell am broadcast -a fr.amandio.blrando.DEBUG_MSG -p fr.amandio.blrando --es b64 eyJ0IjoiaGVsbG8ifQ==
 ```
+
+`DEBUG_FIX` also takes `--ef acc 40` (accuracy) and `--ef alt 200` (GPS altitude). To go through the real service,
+replace the GPS of a test phone instead:
+
+```
+adb shell appops set com.android.shell android:mock_location allow
+adb shell cmd location providers add-test-provider gps
+adb shell cmd location providers set-test-provider-enabled gps true
+adb shell cmd location providers set-test-provider-location gps --location 48.5834,7.7458 --accuracy 5
+adb shell cmd location providers remove-test-provider gps
+```
+
+With `adb forward tcp:8765 tcp:8765`, the real watch page opens on the PC at `http://localhost:8765/w`.
 
 Without a real watch polling the phone, the watch feed stops after 2 minutes: send `hello` again before other
 messages. A fix counts as movement only beyond 3 m, and the walking direction is measured over 20 m.

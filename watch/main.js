@@ -99,16 +99,19 @@
         var c = (fitView ? 0 : compass % 360) * Math.PI / 180;
         var ix = mx * Math.cos(c) - my * Math.sin(c);
         var iy = mx * Math.sin(c) + my * Math.cos(c);
-        panSent++;
-        pending.push({ seq: panSent, x: mx, y: my });
-        Link.send({ t: 'pan', dx: Math.round(ix), dy: Math.round(iy), seq: panSent });
+        var seq = ++panSent;
+        pending.push({ seq: seq, x: mx, y: my });
+        Link.send({ t: 'pan', dx: Math.round(ix), dy: Math.round(iy), seq: seq }, function (ok) {
+            // The phone never got it: no image will include it, the map goes back
+            if (!ok) { takeOut(function (p) { return p.seq === seq; }); applyRotation(); }
+        });
     }
 
-    /** A frame arrived: the steps it includes (seq <= ack) leave the finger offset. */
-    function panAcked(ack) {
+    /** The steps chosen by 'gone' leave the finger offset. */
+    function takeOut(gone) {
         var sx = 0, sy = 0;
         pending = pending.filter(function (p) {
-            if (p.seq > ack) return true;
+            if (!gone(p)) return true;
             sx += p.x; sy += p.y; return false;
         });
         if (!sx && !sy) return;
@@ -116,11 +119,22 @@
         if (dragAdjust) dragAdjust(sx, sy);
     }
 
+    /** A frame arrived: it includes the steps up to 'ack'. */
+    function panAcked(ack) { takeOut(function (p) { return p.seq <= ack; }); }
+
+    var centering = false; // "center" sent: the next image that follows the hiker is shown without any offset
+    function endCentering() {
+        centering = false;
+        takeOut(function () { return true; });
+        if (!dragging) { panX = 0; panY = 0; }
+    }
+
     (function () {
         var x0 = 0, y0 = 0, touching = false;
         dragAdjust = function (sx, sy) { x0 += sx; y0 += sy; };
         document.addEventListener('touchstart', function (ev) {
-            if (menuItems || ev.touches.length !== 1) { touching = false; return; }
+            // A second finger lands (pinch): the drag ends here, what it moved is sent
+            if (menuItems || ev.touches.length !== 1) { endDrag(); return; }
             touching = true; dragging = false;
             x0 = ev.touches[0].clientX - panX; y0 = ev.touches[0].clientY - panY;
         }, { passive: true });
@@ -133,14 +147,16 @@
             panX = dx; panY = dy;
             applyRotation();
         }, { passive: false });
-        document.addEventListener('touchend', function () {
+        function endDrag() {
             if (!touching) return;
             touching = false;
             if (!dragging) return;
             dragging = false;
             sendPanStep();
             justDragged = Date.now();
-        });
+        }
+        document.addEventListener('touchend', endDrag);
+        document.addEventListener('touchcancel', endDrag);
     })();
     var justDragged = 0; // the click that may follow a drag must not open the menu
 
@@ -400,6 +416,7 @@
         // its image, otherwise the old image would show turned the new way for a moment
         function apply() {
             panAcked(ack);
+            if (centering && m.fit === false) endCentering();
             ends.car = car; ends.flag = flag; ends.photos = photos;
             onStatus(m);
         }
@@ -620,8 +637,15 @@
 
     function runAction(act) {
         closeMenu();
-        Link.send({ t: 'cmd', action: act });
-        vibrate(OK_PULSE);
+        Link.send({ t: 'cmd', action: act }, function (ok) {
+            if (ok) {
+                if (act === 'center') centering = true;
+                vibrate(OK_PULSE);
+            } else {
+                vibrate(ALARM);
+                showAlert(I18n.t('notSent'), false);
+            }
+        });
     }
 
     // Bezel: zoom (clockwise = zoom in); ignored while the menu is open

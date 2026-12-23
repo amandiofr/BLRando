@@ -16,6 +16,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.location.LocationListener
 import android.location.LocationManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -74,7 +75,11 @@ class MainActivity : Activity() {
     /** Car and checkered flag at the ends of the reference track. */
     private val endMarkers = ArrayList<Marker>()
     private lateinit var posOverlay: PositionOverlay
+    /** Trail on the map: number of points drawn, and the recording they belong to. */
     private var trailDrawn = 0
+    private var trailStart = 0L
+    /** Reference track on the map, null = none drawn yet. */
+    private var referenceDrawn: List<List<GeoPoint>>? = null
 
     private var follow = true
     private var blink: ObjectAnimator? = null
@@ -156,9 +161,16 @@ class MainActivity : Activity() {
         // Tap on the time banner: the address to open in the watch browser
         findViewById<View>(R.id.banner).setOnClickListener { showWatchAddress() }
 
+        // Recordings that did not reach the Download folder last time (app killed, storage full)
+        if (!Session.saveFailed) RecordingFile.recover(this)
         // The process may outlive the screen (GPS service running): redraw what Session still holds
-        if (Session.reference.isEmpty()) loadReference(fitAfter = false) else drawReference()
-        handleIncoming(intent)
+        if (Session.reference.isEmpty()) loadReference() else {
+            drawReference()
+            TilePrefetcher.resume(this, Session.reference)
+        }
+        // Once only: Android gives the same file again when it rebuilds the screen or reopens it from the recent apps
+        val again = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (!again) handleIncoming(intent)
         // The watch may start tracking with the phone in the pocket: get what it needs up front
         if (!hasLocationPermission()) requestPermissionsNow() else {
             askBatteryExemption()
@@ -172,6 +184,16 @@ class MainActivity : Activity() {
         handleIncoming(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        Session.appVisible = true
+    }
+
+    override fun onStop() {
+        Session.appVisible = false
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         goFullScreen()
@@ -182,9 +204,10 @@ class MainActivity : Activity() {
                 sm.registerListener(compassListener, it, SensorManager.SENSOR_DELAY_UI)
             }
         }
-        startUiLocation()
         onSessionChanged()
         handler.post(ticker)
+        // Recording stopped from the watch and not saved: settle it now
+        if (unsaved) askSaveAgain()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -198,7 +221,7 @@ class MainActivity : Activity() {
         getSystemService(SensorManager::class.java).unregisterListener(compassListener)
         // Screen off or app hidden: the phone is in the pocket, its compass means nothing
         Session.compassHeading = null
-        getSystemService(LocationManager::class.java).removeUpdates(uiLocationListener)
+        stopUiLocation()
         map.mapCenter.let {
             prefs.edit().putFloat("lat", it.latitude.toFloat()).putFloat("lon", it.longitude.toFloat())
                 .putFloat("zoom", map.zoomLevelDouble.toFloat()).apply()
@@ -286,14 +309,17 @@ class MainActivity : Activity() {
         // Dragging with one finger = exploring: stop following
         var downX = 0f
         var downY = 0f
+        // Two fingers = zoom, until all are lifted: the last one still moves a little, without dragging the map
+        var pinched = false
         val slop = ViewConfiguration.get(this).scaledTouchSlop
         map.setOnTouchListener { _, ev ->
             when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { downX = ev.x; downY = ev.y }
+                MotionEvent.ACTION_DOWN -> { downX = ev.x; downY = ev.y; pinched = false }
+                MotionEvent.ACTION_POINTER_DOWN -> pinched = true
                 // osmdroid starts the fling without asking for a redraw: the map stood still until
                 // something else redrew it (~170 ms), then jumped ahead. Redraw on the next frame.
                 MotionEvent.ACTION_UP -> map.postInvalidateOnAnimation()
-                MotionEvent.ACTION_MOVE -> if (ev.pointerCount == 1 && hypot(ev.x - downX, ev.y - downY) > slop) {
+                MotionEvent.ACTION_MOVE -> if (!pinched && hypot(ev.x - downX, ev.y - downY) > slop) {
                     if (follow) setFollow(false)
                     userPanned = true
                 }
@@ -314,6 +340,13 @@ class MainActivity : Activity() {
         TrackingService.feed?.requestFrame()
     }
 
+    /** The view was just chosen by a button (or by the watch): a drag still under way must not replace it. */
+    private fun dropPan() {
+        handler.removeCallbacks(pushPan)
+        userPanned = false
+        map.controller.stopPanning() // the map may still be flung
+    }
+
     /** Last watch view change applied to the phone map. */
     private var seenWatchSeq = Session.watchViewSeq
     private var seenWatchCenter = Session.watchCenter
@@ -321,6 +354,7 @@ class MainActivity : Activity() {
 
     /** "Centrer" on the phone: both devices follow the hiker at the centering zoom. */
     private fun recenter() {
+        dropPan()
         // Shared view, kept for a watch that connects later; followWatchView applies it here
         WatchFeed.center()
         setFollow(true)
@@ -336,11 +370,13 @@ class MainActivity : Activity() {
         val c = Session.watchCenter
         if (c != null) {
             // The moved watch view is north up
+            dropPan()
             follow = false
             map.mapOrientation = 0f
             map.controller.setCenter(c)
         } else if (seenWatchCenter != null || Session.recenterSeq != seenRecenter) {
             // "Centrer" (on either device): the phone follows the hiker again too
+            dropPan()
             follow = true
         }
         seenRecenter = Session.recenterSeq
@@ -419,10 +455,12 @@ class MainActivity : Activity() {
 
     private fun drawTrail() {
         val trail = Session.trail
-        if (trail.size < trailDrawn) {
+        // Another recording: the previous trail leaves the map
+        if (trail.size < trailDrawn || Session.startTime != trailStart) {
             trailLines.forEach { map.overlays.remove(it) }
             trailLines.clear()
             trailDrawn = 0
+            trailStart = Session.startTime
         }
         for (i in trailDrawn until trail.size) {
             val tp = trail[i]
@@ -433,6 +471,8 @@ class MainActivity : Activity() {
     }
 
     private fun onSessionChanged() {
+        syncUiLocation()
+        if (referenceDrawn !== Session.reference) drawReference()
         followWatchView()
         drawTrail()
 
@@ -459,6 +499,7 @@ class MainActivity : Activity() {
         if (pts.isEmpty()) Session.trail.forEach { pts.add(it.point) }
         if (pts.isEmpty()) Session.position?.let { pts.add(it) }
         if (pts.isEmpty()) return
+        dropPan()
         setFollow(false)
         map.mapOrientation = 0f
         if (pts.size == 1) {
@@ -513,12 +554,13 @@ class MainActivity : Activity() {
             "$km · $dur · $now"
         } else now
 
-        if (Session.guiding && Session.offTrack) {
-            offTrackView.text = getString(R.string.off_track, Session.distanceToReference?.toInt()?.toString() ?: "?")
-            offTrackView.visibility = View.VISIBLE
-        } else {
-            offTrackView.visibility = View.GONE
-        }
+        val alerts = ArrayList<String>()
+        if (Session.guiding && Session.offTrack)
+            alerts.add(getString(R.string.off_track, Session.distanceToReference?.toInt()?.toString() ?: "?"))
+        if ((Session.guiding || Session.recording) && Session.gpsLost()) alerts.add(getString(R.string.gps_lost))
+        if (Session.recording && Session.saveFailed) alerts.add(getString(R.string.save_failed))
+        offTrackView.text = alerts.joinToString("\n")
+        offTrackView.visibility = if (alerts.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun updateButtons() {
@@ -562,7 +604,7 @@ class MainActivity : Activity() {
     private fun toggleGuiding() {
         if (Session.guiding) {
             Session.setGuiding(false)
-            afterSwitch()
+            TrackingService.sync(this)
             toast(getString(R.string.buoy_off))
             return
         }
@@ -572,8 +614,7 @@ class MainActivity : Activity() {
         }
         withLocation {
             Session.setGuiding(true)
-            afterSwitch()
-            toast(getString(R.string.buoy_on))
+            if (TrackingService.sync(this)) toast(getString(R.string.buoy_on))
         }
     }
 
@@ -588,10 +629,12 @@ class MainActivity : Activity() {
     /** Record button: start (new file AAAAMMJJ_HHMM.gpx), or stop while recording. Independent from the lifebuoy. */
     private fun onRecordButton() {
         if (Session.recording) { onStopButton(); return }
+        // A new recording would replace the one that could not be saved yet
+        if (unsaved) { askSaveAgain(); return }
         confirm(R.string.record) {
             withLocation {
                 Session.startRecording()
-                afterSwitch()
+                TrackingService.sync(this)
                 setFollow(true)
             }
         }
@@ -603,19 +646,35 @@ class MainActivity : Activity() {
             val name = Session.recordName
             val enough = Session.trail.size >= 2
             val km = String.format(Locale.getDefault(), "%.1f", Session.distanceM / 1000)
-            val uri = Session.lastRecordUri
-            Session.stopRecording()
-            afterSwitch() // the service writes the final file as it stops
-            if (!enough || uri == null) {
-                toast(getString(R.string.track_too_short))
-                return@confirm
-            }
-            AlertDialog.Builder(this)
-                .setMessage(getString(R.string.track_saved, km, name))
-                .setPositiveButton(R.string.share) { _, _ -> shareTrack(uri, name) }
-                .setNegativeButton(R.string.ok, null)
-                .show()
+            TrackingService.stopRecording(this) { uri -> onSaved(uri, name, km) }
+            if (!enough) toast(getString(R.string.track_too_short))
         }
+    }
+
+    /** The stopped recording is in the Download folder, or could not be written ([uri] null). */
+    private fun onSaved(uri: Uri?, name: String, km: String) {
+        if (isFinishing || isDestroyed) return
+        if (uri == null) { askSaveAgain(); return }
+        AlertDialog.Builder(this)
+            .setMessage(getString(R.string.track_saved, km, name))
+            .setPositiveButton(R.string.share) { _, _ -> shareTrack(uri, name) }
+            .setNegativeButton(R.string.ok, null)
+            .show()
+    }
+
+    /** A stopped recording is only in memory: it could not be written. */
+    private val unsaved get() = Session.saveFailed && !Session.recording
+    private var saveDialog: AlertDialog? = null
+
+    private fun askSaveAgain() {
+        if (saveDialog?.isShowing == true) return
+        val name = Session.recordName
+        val km = String.format(Locale.getDefault(), "%.1f", Session.distanceM / 1000)
+        saveDialog = AlertDialog.Builder(this)
+            .setMessage(R.string.save_failed_text)
+            .setPositiveButton(R.string.retry) { _, _ -> TrackingService.saveAgain(this) { onSaved(it, name, km) } }
+            .setNegativeButton(R.string.later, null)
+            .show()
     }
 
     /** Share sheet with the GPX file (mail, WhatsApp, Drive, Gaia...). */
@@ -626,12 +685,6 @@ class MainActivity : Activity() {
             .putExtra(Intent.EXTRA_SUBJECT, getString(R.string.track_subject, name))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         startActivity(Intent.createChooser(send, getString(R.string.share_track)))
-    }
-
-    private fun afterSwitch() {
-        TrackingService.sync(this)
-        if (Session.active) getSystemService(LocationManager::class.java).removeUpdates(uiLocationListener)
-        else startUiLocation()
     }
 
     // ---------------------------------------------------------------- reference track
@@ -652,7 +705,9 @@ class MainActivity : Activity() {
     private fun handleIncoming(intent: Intent?) {
         val uri: Uri? = when (intent?.action) {
             Intent.ACTION_VIEW -> intent.data
-            Intent.ACTION_SEND -> intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            Intent.ACTION_SEND ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
             else -> null
         }
         if (uri != null) {
@@ -662,47 +717,66 @@ class MainActivity : Activity() {
     }
 
     private fun importReference(uri: Uri) {
+        val number = ++lastImport
+        importing = true
         Thread {
+            val tmp = File(filesDir, "reference-$number.tmp")
+            var error: String? = null
+            var track: Gpx.Track? = null
             try {
-                val tmp = File(filesDir, "reference.tmp")
                 contentResolver.openInputStream(uri)!!.use { input -> tmp.outputStream().use { input.copyTo(it) } }
-                val track = tmp.inputStream().use { Gpx.parse(it) }
-                if (track.segments.isEmpty()) {
-                    tmp.delete()
-                    runOnUiThread { toast(getString(R.string.no_track_in_file)) }
-                    return@Thread
-                }
-                tmp.renameTo(refFile)
-                runOnUiThread { showReference(track, fitAfter = true) }
+                track = tmp.inputStream().use { Gpx.parse(it) }
+                if (track.segments.isEmpty()) error = getString(R.string.no_track_in_file)
             } catch (e: Exception) {
-                runOnUiThread { toast(getString(R.string.unreadable_file, e.message ?: "")) }
+                error = getString(R.string.unreadable_file, e.message ?: "")
+            }
+            runOnUiThread {
+                // Another file was opened meanwhile: that one counts
+                if (number != lastImport) { tmp.delete(); return@runOnUiThread }
+                importing = false
+                if (error == null && !tmp.renameTo(refFile)) error = getString(R.string.unreadable_file, refFile.name)
+                val loaded = track
+                if (error == null && loaded != null) {
+                    showReference(loaded)
+                    // Frame it and fetch its map for offline use
+                    toast(getString(R.string.track_loaded, loaded.name ?: getString(R.string.unnamed)))
+                    fitAll()
+                    TilePrefetcher.start(this, loaded.segments)
+                } else {
+                    tmp.delete()
+                    toast(error ?: "")
+                    loadReference() // the saved one, if its own loading gave way to this file
+                }
             }
         }.start()
     }
 
-    private fun loadReference(fitAfter: Boolean) {
-        if (!refFile.exists()) return
+    /** Reference track of the last time, unless another one is there or on its way. */
+    private fun loadReference() {
+        if (importing || Session.reference.isNotEmpty() || !refFile.exists()) return
         Thread {
-            val track = try { refFile.inputStream().use { Gpx.parse(it) } } catch (_: Exception) { null }
-            if (track != null) runOnUiThread { showReference(track, fitAfter) }
+            val track = try { refFile.inputStream().use { Gpx.parse(it) } } catch (_: Exception) { null } ?: return@Thread
+            runOnUiThread {
+                if (importing || Session.reference.isNotEmpty()) return@runOnUiThread
+                showReference(track)
+                // Its map may be incomplete: app closed or network lost during the download
+                TilePrefetcher.resume(this, track.segments)
+            }
         }.start()
     }
 
-    private fun showReference(track: Gpx.Track, fitAfter: Boolean) {
+    private fun showReference(track: Gpx.Track) {
         Session.reference = track.segments
         Session.referenceName = track.name
         Session.referencePois = track.pois
         if (Session.guiding) Session.setGuiding(true) // re-check against the new track
         drawReference()
-        if (fitAfter) {
-            // Just imported: frame it and fetch its map for offline use
-            toast(getString(R.string.track_loaded, track.name ?: getString(R.string.unnamed)))
-            fitAll()
-            TilePrefetcher.start(this, track.segments)
-        }
+        Session.notifyChanged()
     }
 
     private fun drawReference() {
+        if (isDestroyed) return // file opened just before the screen closed: the next screen draws it
+        referenceDrawn = Session.reference
         refLines.forEach { map.overlays.remove(it) }
         refLines.clear()
         for (seg in Session.reference) {
@@ -714,8 +788,10 @@ class MainActivity : Activity() {
                     val xs = DoubleArray(pts.size); val ys = DoubleArray(pts.size)
                     val px = android.graphics.Point()
                     pts.forEachIndexed { i, g -> pj.toPixels(g, px); xs[i] = px.x.toDouble(); ys[i] = px.y.toDouble() }
-                    val w = c.width + 50.0; val h = c.height + 50.0
-                    refArrows.draw(c, xs, ys) { x, y -> x > -50 && y > -50 && x < w && y < h }
+                    // The points are placed before the map is turned: keep those of the circle around the screen
+                    val cx = map.width / 2.0; val cy = map.height / 2.0
+                    val r = hypot(cx, cy) + 50
+                    refArrows.draw(c, xs, ys) { x, y -> hypot(x - cx, y - cy) < r }
                 }
             }.apply {
                 infoWindow = null
@@ -766,18 +842,14 @@ class MainActivity : Activity() {
             .setMessage(getString(R.string.remove_track_question, Session.referenceName ?: getString(R.string.unnamed)))
             .setPositiveButton(R.string.remove) { _, _ ->
                 refFile.delete()
-                refLines.forEach { map.overlays.remove(it) }
-                refLines.clear()
-                endMarkers.forEach { map.overlays.remove(it) }
-                endMarkers.clear()
                 Session.reference = emptyList()
                 Session.referenceName = null
                 Session.referencePois = emptyList()
+                drawReference()
                 if (Session.guiding) {
                     Session.setGuiding(false)
-                    afterSwitch()
+                    TrackingService.sync(this)
                 }
-                map.invalidate()
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
@@ -859,7 +931,7 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != REQ_PERM) return
         if (hasLocationPermission()) {
-            startUiLocation()
+            syncUiLocation()
             pendingAfterPermission?.invoke() ?: askBatteryExemption()
         } else {
             toast(getString(R.string.location_needed))
@@ -867,9 +939,17 @@ class MainActivity : Activity() {
         pendingAfterPermission = null
     }
 
+    private var uiLocation = false
+
+    /**
+     * The screen asks for the GPS itself while the service doesn't run, whatever the switches say: Android may have
+     * refused to start it, and it stops when the watch leaves.
+     */
     @SuppressLint("MissingPermission")
-    private fun startUiLocation() {
-        if (!hasLocationPermission() || Session.active) return
+    private fun syncUiLocation() {
+        if (Session.tracked) { stopUiLocation(); return }
+        if (uiLocation || !hasLocationPermission()) return
+        uiLocation = true
         val lm = getSystemService(LocationManager::class.java)
         if (Session.position == null) {
             (lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
@@ -879,12 +959,21 @@ class MainActivity : Activity() {
         lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, uiLocationListener, Looper.getMainLooper())
     }
 
+    private fun stopUiLocation() {
+        if (!uiLocation) return
+        uiLocation = false
+        getSystemService(LocationManager::class.java).removeUpdates(uiLocationListener)
+    }
+
     private fun toast(msg: String) = Toasts.show(this, msg)
 
     companion object {
         private const val REQ_OPEN = 1
         private const val REQ_PERM = 2
         private const val REQ_BG = 3
+        /** Files opened as reference track: number of the last one, and whether it is still being read. */
+        private var lastImport = 0
+        private var importing = false
         /** Background of a round button whose function is on. */
         private const val ACTIVE = 0xFF1565C0.toInt()
     }

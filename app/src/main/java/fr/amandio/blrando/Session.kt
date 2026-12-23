@@ -1,6 +1,7 @@
 ﻿package fr.amandio.blrando
 
 import android.location.Location
+import android.os.SystemClock
 import org.osmdroid.util.GeoPoint
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -20,6 +21,13 @@ class TrailPoint(val point: GeoPoint, val time: Long, val segStart: Boolean = fa
 object Session {
     /** Fixes worse than this are ignored for heading, trail and off-track checks. */
     private const val MAX_ACCURACY_M = 25f
+    /**
+     * Up to this accuracy (gorge, dense forest) a fix still tells whether we strayed from the reference, its error
+     * being held against the alert. Worse than this, it is no fix at all.
+     */
+    private const val MAX_GUIDE_ACCURACY_M = 100f
+    /** A position older than this is not where we are: neither the first point of a trail, nor a reason to alert. */
+    private const val FRESH_MS = 10_000L
     /** Minimum spacing of trail points, to avoid "balls of wool" during breaks. */
     private const val MIN_STEP_M = 5.0
     /** Above 30 km/h a move is a GPS jump or a vehicle, not walking (even running downhill). */
@@ -35,12 +43,15 @@ object Session {
 
     // ---- switches
 
-    var guiding = false
+    // Volatile: read by the self-update thread
+    @Volatile var guiding = false
         private set
-    var recording = false
+    @Volatile var recording = false
         private set
     /** Watch app open and talking to us: it needs the position, so GPS runs too. */
     var watchConnected = false
+    /** The phone screen shows BLRando: Android then lets it use the location without "allow all the time". */
+    var appVisible = false
     /**
      * Screen on/off of each watch page (key: id chosen by the page, see watch/link.js), and its last request.
      * Several watches can share the phone (two hikers): images are drawn while at least one screen is on.
@@ -50,6 +61,8 @@ object Session {
     /** Battery (%) and model (e.g. "SM-R830") of each watch page, as sent with its polls. */
     val watchBatts = java.util.concurrent.ConcurrentHashMap<String, Int>()
     val watchModels = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** Number of the last message handled from each watch page (see [WatchLink]). Main thread. */
+    val watchMessages = HashMap<String, Long>()
 
     /**
      * A watch screen is on: map images are only drawn and sent then (battery). A page counts while it keeps
@@ -68,14 +81,29 @@ object Session {
     /** The GPS service must run while either switch is on, or while the watch app is open. */
     val active get() = guiding || recording || watchConnected
 
-    /** Last fix received by the tracking service, and when the service started listening. */
+    /** Last usable fix received by the tracking service, and when the service started listening (0 = not running). */
     var lastServiceFix = 0L
         private set
     var serviceStart = 0L
+    /** Location switched off in the phone's settings. */
+    var gpsOff = false
 
-    /** Tracking, but no GPS fix for [GPS_LOST_MS] (tunnel, gorge, GPS switched off...). */
+    /** The service really runs and gives the position ([active] only says that it should). */
+    val tracked get() = serviceStart > 0L
+
+    /** Tracking, but no usable GPS fix for [GPS_LOST_MS] (tunnel, gorge...), or GPS switched off. */
     fun gpsLost(now: Long = System.currentTimeMillis()): Boolean =
-        active && serviceStart > 0 && now - maxOf(lastServiceFix, serviceStart) > GPS_LOST_MS
+        active && tracked && (gpsOff || now - maxOf(lastServiceFix, serviceStart) > GPS_LOST_MS)
+
+    /** Android refuses to run the service: nothing is on. */
+    fun trackingRefused() {
+        recording = false
+        guiding = false
+        watchConnected = false
+        distanceToReference = null
+        offTrack = false
+        notifyChanged()
+    }
 
     // ---- recording
 
@@ -87,8 +115,10 @@ object Session {
     val trail = ArrayList<TrailPoint>()
     var distanceM = 0.0
         private set
-    /** GPX file of the current or last recording, for sharing it once stopped. */
-    var lastRecordUri: android.net.Uri? = null
+    /** The last save of the recording failed (storage full...). */
+    var saveFailed = false
+    /** Height of the sea level above the WGS84 ellipsoid here, null while unknown (see [Geoid]). */
+    var geoid: Double? = null
 
     // ---- position
 
@@ -97,6 +127,11 @@ object Session {
     /** Walking direction in degrees from north, null until we have moved enough. */
     var heading: Float? = null
         private set
+    /** Fix behind [position]: how old and how accurate it is. */
+    private var lastFix: Location? = null
+    private fun freshFix(): Location? = lastFix?.takeIf {
+        (SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos) / 1_000_000 < FRESH_MS
+    }
     private var headingTime = 0L
     private val recent = ArrayDeque<GeoPoint>()
     /** Phone compass (true north), set by the screen while it is visible. */
@@ -170,8 +205,8 @@ object Session {
         private set
     var offTrack = false
         private set
-    /** Called by the service to vibrate on off-track / back-on-track transitions. */
-    var offTrackListener: ((Boolean) -> Unit)? = null
+    /** Called when [offTrack] may have changed: the service vibrates. */
+    var offTrackListener: (() -> Unit)? = null
 
     // ---- listeners
 
@@ -184,7 +219,8 @@ object Session {
         guiding = on
         distanceToReference = null
         offTrack = false
-        if (on) position?.let { checkReference(it) }
+        if (on) freshFix()?.let { checkReference(GeoPoint(it.latitude, it.longitude), it.accuracy) }
+        offTrackListener?.invoke()
         notifyChanged()
     }
 
@@ -194,7 +230,10 @@ object Session {
         recordName = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date(startTime))
         trail.clear()
         distanceM = 0.0
-        position?.let { trail.add(TrailPoint(it, startTime)) }
+        saveFailed = false
+        // Not the last known position of the phone (home, hours ago...): only where we are now
+        val here = position
+        if (here != null && (freshFix()?.accuracy ?: Float.MAX_VALUE) <= MAX_ACCURACY_M) trail.add(TrailPoint(here, startTime))
         notifyChanged()
     }
 
@@ -208,26 +247,31 @@ object Session {
 
     /** [fromService] fixes feed trail and guiding; UI fixes only move the arrow while idle. */
     fun onFix(loc: Location, fromService: Boolean) {
-        if (active && !fromService) return
-        if (fromService) lastServiceFix = System.currentTimeMillis()
+        if (tracked && !fromService) return
+        if (fromService && loc.accuracy <= MAX_GUIDE_ACCURACY_M) lastServiceFix = System.currentTimeMillis()
+        // The altitude is the GPS one, above the ellipsoid: Gpx.write turns it into an altitude above the sea
         val p = GeoPoint(loc.latitude, loc.longitude, loc.altitude)
         position = p
-        if (loc.accuracy <= MAX_ACCURACY_M) {
+        lastFix = loc
+        // Not with the last known position of the phone: walking direction from home to here
+        if (loc.accuracy <= MAX_ACCURACY_M && freshFix() != null) {
             updateHeading(p)
             if (recording && fromService) addToTrail(p, loc.accuracy, loc.time)
-            if (guiding && fromService) checkReference(p)
         }
+        if (guiding && fromService) checkReference(p, loc.accuracy)
         notifyChanged()
     }
 
-    private fun checkReference(p: GeoPoint) {
-        if (reference.isEmpty()) return
+    private fun checkReference(p: GeoPoint, accuracy: Float) {
+        if (reference.isEmpty() || accuracy > MAX_GUIDE_ACCURACY_M) return
         val d = distanceToPolylines(p, reference)
         distanceToReference = d
-        val newOff = if (offTrack) d > BACK_ON_TRACK_M else d > OFF_TRACK_M
+        // An inaccurate fix changes the state only when it leaves no doubt
+        val doubt = if (accuracy > MAX_ACCURACY_M) accuracy.toDouble() else 0.0
+        val newOff = if (offTrack) d + doubt > BACK_ON_TRACK_M else d - doubt > OFF_TRACK_M
         if (newOff != offTrack) {
             offTrack = newOff
-            offTrackListener?.invoke(newOff)
+            offTrackListener?.invoke()
         }
     }
 

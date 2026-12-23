@@ -12,7 +12,7 @@ var I18n = (function () {
             phone: 'Phone', watch: 'Watch',
             startQ: 'Start?', stopQ: 'Stop?',
             trackLoaded: 'Track loaded', notRecording: 'Not recording', recording: '● Recording',
-            tapAgain: 'Tap again'
+            tapAgain: 'Tap again', notSent: '⚠ Not sent, try again'
         },
         fr: {
             connecting: 'Connexion au téléphone…',
@@ -21,7 +21,7 @@ var I18n = (function () {
             phone: 'Téléphone', watch: 'Montre',
             startQ: 'Démarrer ?', stopQ: 'Arrêter ?',
             trackLoaded: 'Trace chargée', notRecording: 'Pas d\'enregistrement', recording: '● Enregistrement',
-            tapAgain: 'Toucher encore'
+            tapAgain: 'Toucher encore', notSent: '⚠ Non envoyé, réessaie'
         },
         de: {
             connecting: 'Verbindung zum Telefon…',
@@ -30,7 +30,7 @@ var I18n = (function () {
             phone: 'Telefon', watch: 'Uhr',
             startQ: 'Starten?', stopQ: 'Beenden?',
             trackLoaded: 'Route geladen', notRecording: 'Keine Aufzeichnung', recording: '● Aufzeichnung',
-            tapAgain: 'Nochmal tippen'
+            tapAgain: 'Nochmal tippen', notSent: '⚠ Nicht gesendet, versuche es erneut'
         },
         pt: {
             connecting: 'A ligar ao telemóvel…',
@@ -39,7 +39,7 @@ var I18n = (function () {
             phone: 'Telemóvel', watch: 'Relógio',
             startQ: 'Iniciar?', stopQ: 'Parar?',
             trackLoaded: 'Trilho carregado', notRecording: 'Sem gravação', recording: '● A gravar',
-            tapAgain: 'Toca outra vez'
+            tapAgain: 'Toca outra vez', notSent: '⚠ Não enviado, tenta outra vez'
         }
     };
 

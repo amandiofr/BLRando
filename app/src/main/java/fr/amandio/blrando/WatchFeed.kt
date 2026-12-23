@@ -30,8 +30,11 @@ class WatchFeed(private val ctx: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val thread = HandlerThread("watch-render").apply { start() }
     private val worker = Handler(thread.looper)
-    private val renderer = WatchRenderer()
+    /** Tiles downloaded after an image was drawn without them: draw it again. */
+    private val tiles = WatchTiles { main.post { requestFrame() } }
+    private val renderer = WatchRenderer(tiles)
     /** Main thread only. */
+    private var stopped = false
     private var busy = false
     private var pending = false
 
@@ -67,6 +70,8 @@ class WatchFeed(private val ctx: Context) {
     fun stop() {
         main.removeCallbacks(loop)
         main.removeCallbacks(beat)
+        stopped = true
+        tiles.stop()
         thread.quitSafely()
     }
 
@@ -126,22 +131,13 @@ class WatchFeed(private val ctx: Context) {
         o.put("ver", installTime)
     }
 
-    /**
-     * "Englober" from the watch or the phone: the whole reference track (or the trail), north up.
-     * The phone follows with its fixed zoom offset, which makes the track fill its screen too.
-     */
-    fun fitView(): Boolean = Companion.fitView()
-
     /** From the watch: map dragged by (dx, dy) screen pixels. The view stops following the hiker. */
     fun onPan(dx: Double, dy: Double, seq: Int, watchId: String = "") {
+        panSeqs[watchId] = seq // even without a position to move from: the watch must not wait for it
         val c = Session.watchCenter ?: Session.position?.let { GeoPoint(it.latitude, it.longitude) } ?: return
         Session.watchCenter = WatchRenderer.offset(c, Session.watchZoom, -dx, -dy)
-        panSeqs[watchId] = seq
         viewChanged()
     }
-
-    /** "Centrer" from the watch or the phone: back to following the hiker, at the usual walking zoom. */
-    fun center() = Companion.center()
 
     /** The watch view changed: new frame, and the phone map follows. */
     private fun viewChanged() = Companion.viewChanged()
@@ -161,6 +157,7 @@ class WatchFeed(private val ctx: Context) {
     /** Main thread: copy what the renderer needs, then render in the background. */
     fun requestFrame() {
         val pos = Session.position ?: return
+        if (stopped) return
         // A frame is being drawn: draw again right after it, with the latest zoom
         if (busy) { pending = true; return }
         busy = true
@@ -230,7 +227,10 @@ class WatchFeed(private val ctx: Context) {
          * a watch page opened later shows what the phone shows (fit or center done before it opened).
          */
 
-        /** "Englober": the whole reference track (or the trail), north up, on both devices. */
+        /**
+         * "Englober": the whole reference track (or the trail), north up, on both devices.
+         * The phone follows with its fixed zoom offset, which makes the track fill its screen too.
+         */
         fun fitView(): Boolean {
             val fit = WatchRenderer.fit(listOf(Session.fitPoints())) ?: return false
             Session.watchCenter = fit.first

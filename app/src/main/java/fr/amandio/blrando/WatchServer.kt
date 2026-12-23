@@ -1,6 +1,7 @@
 package fr.amandio.blrando
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
@@ -9,6 +10,7 @@ import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.OutputStream
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
@@ -46,10 +48,16 @@ object WatchServer {
         server = s
         Thread({
             while (!s.isClosed) {
-                val sock = try { s.accept() } catch (_: Exception) { break }
-                if (!fromHotspot(sock)) { try { sock.close() } catch (_: Exception) {}; continue }
+                val sock = try { s.accept() } catch (e: Exception) {
+                    // Too many open files, network change...: it passes, the watch must find us again after
+                    Log.w(TAG, "watch server: ${e.message}")
+                    Thread.sleep(500)
+                    continue
+                }
+                if (!fromHotspot(app, sock)) { try { sock.close() } catch (_: Exception) {}; continue }
                 pool.execute { handle(app, sock) }
             }
+            synchronized(this) { if (server === s) server = null } // the next start() opens a new one
         }, "watch-server").apply { isDaemon = true; start() }
         Log.i(TAG, "watch server on ${url() ?: "?"}")
     }
@@ -58,14 +66,17 @@ object WatchServer {
     private fun isHotspot(name: String) = name.startsWith("ap") || name.startsWith("swlan")
 
     /**
-     * Request that reached us through the hotspot. Loopback is accepted too: adb forward
-     * (tests from the PC) arrives that way, and only apps on the phone itself can use it.
+     * Request of a device connected to the hotspot. Never one of this phone's own apps, which could otherwise read
+     * our position without the location permission. Debug builds accept them: adb forward (tests from the PC)
+     * arrives that way.
      */
-    private fun fromHotspot(sock: Socket): Boolean {
+    private fun fromHotspot(ctx: Context, sock: Socket): Boolean {
         val local = sock.localAddress ?: return false
-        if (local.isLoopbackAddress) return true
-        val name = try { NetworkInterface.getByInetAddress(local)?.name } catch (_: Exception) { null }
-        return name != null && isHotspot(name)
+        val remote = sock.inetAddress ?: return false
+        fun interfaceOf(a: InetAddress) = try { NetworkInterface.getByInetAddress(a)?.name } catch (_: Exception) { null }
+        if (local.isLoopbackAddress || interfaceOf(remote) != null)
+            return ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        return interfaceOf(local)?.let { isHotspot(it) } == true
     }
 
     /** Address to type in the watch browser, null while the hotspot is off. */
@@ -104,8 +115,8 @@ object WatchServer {
                     // The kept home page looks for the phone with it, from its old address (CORS)
                     route == "/ping" -> send(out, 200, "text/plain", "BLRando".toByteArray(), cors = true)
                     route == "/w" || route == "/w/" -> redirect(out, "/watch/index.html")
-                    route == "/frame" -> { wakeFeed(ctx, pageId(query)); send(out, 200, "application/json", lastFrame.toByteArray()) }
-                    route == "/beat" -> { wakeFeed(ctx, pageId(query)); send(out, 200, "application/json", lastBeat.toByteArray()) }
+                    route == "/frame" -> { wakeFeed(ctx, pageId(query), screenOn(query)); send(out, 200, "application/json", lastFrame.toByteArray()) }
+                    route == "/beat" -> { wakeFeed(ctx, pageId(query), screenOn(query)); send(out, 200, "application/json", lastBeat.toByteArray()) }
                     route == "/msg" -> {
                         val b = query?.split("&")?.firstOrNull { it.startsWith("b=") }?.substring(2)
                         if (b != null) {
@@ -130,11 +141,13 @@ object WatchServer {
     /**
      * The watch is polling but nothing feeds it (BLRando was reinstalled or killed while the watch
      * page stayed open, so its "hello" is long gone): act as if it had just said hello.
+     * [screenOn] comes with each poll: a "screen" message lost on the way would otherwise freeze the map for good.
      */
-    private fun wakeFeed(ctx: Context, id: String) {
+    private fun wakeFeed(ctx: Context, id: String, screenOn: Boolean?) {
         val now = System.currentTimeMillis()
         lastPoll = now
         val asleep = !Session.watchScreenOn
+        if (screenOn != null) Session.watchScreens[id] = screenOn
         Session.watchPolls[id] = now
         // The first watch screen back on (its page asks again): a new map at once, not at the next tick
         if (asleep && Session.watchScreenOn) TrackingService.feed?.let { feed -> main.post { feed.requestFrame() } }
@@ -154,6 +167,10 @@ object WatchServer {
     /** "id" parameter of a poll (/frame?id=...): which watch page asks; "" for old pages. */
     private fun pageId(query: String?): String =
         query?.split("&")?.firstOrNull { it.startsWith("id=") }?.substring(3)?.take(32) ?: ""
+
+    /** "on" parameter of a poll: the watch page is on screen; null for old pages. */
+    private fun screenOn(query: String?): Boolean? =
+        query?.split("&")?.firstOrNull { it.startsWith("on=") }?.let { it == "on=1" }
 
     private fun asset(ctx: Context, out: OutputStream, name: String) {
         if (name.contains("..") || name.isEmpty()) return send(out, 404, "text/plain", ByteArray(0))

@@ -12,13 +12,19 @@ import org.json.JSONObject
  *   {t:"screen", on:bool}                   {t:"zoom", delta:±1}
  *   {t:"pan", dx, dy}  map dragged by dx, dy screen pixels (north-up view)
  *   {t:"cmd", action:"start"|"stop"|"fit"|"center"}
- * Each message also carries "id", chosen by the watch page, so several watches can share the phone.
+ * Each message also carries "id", chosen by the watch page, so several watches can share the phone, and "n", a
+ * number that goes up: the watch sends a message again when it got no answer, but it may have arrived.
  */
 object WatchLink {
 
     fun onMessage(ctx: Context, msg: JSONObject) {
         // Which watch page sent it (several watches can share the phone); "" for adb tests and old pages
         val id = msg.optString("id")
+        val n = msg.optLong("n") // 0: adb tests and old pages
+        if (n > 0) {
+            if (n <= (Session.watchMessages[id] ?: 0L)) return // already done
+            Session.watchMessages[id] = n
+        }
         when (msg.optString("t")) {
             "hello" -> {
                 Session.watchConnected = true
@@ -47,15 +53,17 @@ object WatchLink {
     private fun command(ctx: Context, action: String) {
         when (action) {
             // View only, nothing else changes
-            "fit" -> { TrackingService.feed?.fitView(); return }
-            "center" -> { TrackingService.feed?.center(); return }
+            "fit" -> { WatchFeed.fitView(); return }
+            "center" -> { WatchFeed.center(); return }
             "start" -> if (!Session.recording) {
+                // The last recording could not be saved: last chance, the new one takes its place in memory
+                if (Session.saveFailed) TrackingService.saveAgain(ctx) {}
                 Session.startRecording()
                 if (Session.reference.isNotEmpty()) Session.setGuiding(true)
             }
             "stop" -> if (Session.recording) {
-                Session.stopRecording()
                 if (Session.guiding) Session.setGuiding(false)
+                TrackingService.stopRecording(ctx)
             }
             else -> return
         }

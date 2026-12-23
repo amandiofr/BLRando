@@ -27,6 +27,7 @@
     <string name="hotspot_off">Hotspot aus: Schalte den mobilen Hotspot des Telefons ein und verbinde die Uhr damit.\n\nZu deiner Sicherheit wird die Uhr nur über den Hotspot versorgt, nie über ein geteiltes WLAN.</string>
 
     <string name="off_track">⚠ Abseits der Route · %1$s m</string>
+    <string name="gps_lost">⚠ GPS verloren</string>
     <string name="map_heading_up">Karte in Gehrichtung</string>
     <string name="map_north_up">Karte genordet</string>
     <string name="buoy_on">Rettungsring an</string>
@@ -35,6 +36,9 @@
     <string name="stop">Beenden</string>
     <string name="track_too_short">Route zu kurz, nichts wurde gespeichert</string>
     <string name="track_saved">Route gespeichert: %1$s km\nDownload/BLRando/%2$s.gpx</string>
+    <string name="save_failed">⚠ Die Route wird nicht gespeichert</string>
+    <string name="save_failed_text">Die Route konnte nicht gespeichert werden. Prüfe den freien Speicher des Telefons und versuche es erneut.</string>
+    <string name="retry">Erneut versuchen</string>
     <string name="share">Teilen</string>
     <string name="track_subject">Route %1$s</string>
     <string name="share_track">Route teilen</string>
