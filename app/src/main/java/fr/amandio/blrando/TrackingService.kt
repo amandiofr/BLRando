@@ -49,8 +49,15 @@ class TrackingService : Service(), LocationListener {
 
     /** Saves the recording regularly, so a crash or a killed app loses at most [FLUSH_MS] of track. */
     private val flusher = object : Runnable {
+        /** Recording and number of points of the last save: during a break, there is nothing new to write. */
+        private var saved = 0L to 0
+
         override fun run() {
-            if (Session.recording) saveRecording(this@TrackingService, last = false)
+            val now = Session.startTime to Session.trail.size
+            if (Session.recording && (now != saved || Session.saveFailed)) {
+                saved = now
+                saveRecording(this@TrackingService, last = false)
+            }
             handler.postDelayed(this, FLUSH_MS)
         }
     }
@@ -65,6 +72,7 @@ class TrackingService : Service(), LocationListener {
     private val reminder = object : Runnable {
         override fun run() {
             vibrate(this@TrackingService, OFF_PATTERN)
+            updateNotification() // the distance has changed
             handler.postDelayed(this, REMIND_MS)
         }
     }
@@ -165,20 +173,29 @@ class TrackingService : Service(), LocationListener {
         updateNotification()
     }
 
-    /** When the lost-GPS alert last vibrated, 0 = the GPS is fine. */
+    /** The GPS is lost, as last shown (notification, screen). */
+    private var gpsLost = false
+    /** When the lost-GPS alert last vibrated, 0 = no alert: the GPS is fine, or the lifebuoy is off. */
     private var gpsAlertAt = 0L
 
-    /** Without position the lifebuoy sees nothing: its user must know. */
+    /**
+     * Without position the lifebuoy sees nothing: its user must know, also when it is switched on with the GPS
+     * already lost.
+     */
     private fun checkGps() {
         val now = SystemClock.elapsedRealtime()
         val lost = Session.gpsLost()
-        if (lost && (gpsAlertAt == 0L || now - gpsAlertAt >= GPS_REMIND_MS)) {
-            gpsAlertAt = now
-            if (Session.guiding) vibrate(this, GPS_PATTERN)
-        } else if (!lost && gpsAlertAt != 0L) {
+        if (lost && Session.guiding) {
+            if (gpsAlertAt == 0L || now - gpsAlertAt >= GPS_REMIND_MS) {
+                gpsAlertAt = now
+                vibrate(this, GPS_PATTERN)
+            }
+        } else if (gpsAlertAt != 0L) {
             gpsAlertAt = 0L
             if (Session.guiding) vibrate(this, BACK_PATTERN)
-        } else return
+        }
+        if (lost == gpsLost) return
+        gpsLost = lost
         updateNotification()
         Session.notifyChanged()
     }

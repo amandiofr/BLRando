@@ -201,7 +201,6 @@
         placeEnd('car', c);
         placeEnd('flag', c);
         placePhotos(c);
-        $('hikerDot').style.display = 'none';
         if (fitView) {
             $('hiker').style.display = 'none';
         } else {

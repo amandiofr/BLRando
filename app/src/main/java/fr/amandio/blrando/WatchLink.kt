@@ -5,8 +5,8 @@ import android.util.Log
 import org.json.JSONObject
 
 /**
- * Messages from the watch (see watch/link.js), whatever carries them:
- * Samsung Accessory over Bluetooth on the real watch, adb in debug (DebugFixReceiver).
+ * Messages from the watch (see watch/link.js), received by [WatchServer], or by adb in debug builds
+ * (DebugFixReceiver).
  *
  *   {t:"hello"}  watch app opened          {t:"bye"}   watch app closed
  *   {t:"screen", on:bool}                   {t:"zoom", delta:±1}

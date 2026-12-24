@@ -16,11 +16,8 @@ object Sky {
     /** [azimuth] in degrees from north (clockwise), [altitude] in degrees above the horizon. */
     data class Body(val azimuth: Double, val altitude: Double)
 
-    /**
-     * [phase]: 0 = new moon, 0.25 = first quarter, 0.5 = full moon, 0.75 = last quarter.
-     * [fraction]: lit part of the disc, 0..1.
-     */
-    data class Moon(val body: Body, val phase: Double, val fraction: Double)
+    /** [phase]: 0 = new moon, 0.25 = first quarter, 0.5 = full moon, 0.75 = last quarter. */
+    data class Moon(val body: Body, val phase: Double)
 
     private const val RAD = PI / 180
     private const val DAY_MS = 86_400_000.0
@@ -99,6 +96,6 @@ object Sky {
         val angle = atan2(cos(s.dec) * sin(s.ra - m.ra),
             sin(s.dec) * cos(m.dec) - cos(s.dec) * sin(m.dec) * cos(s.ra - m.ra))
         val phase = 0.5 + 0.5 * inc * (if (angle < 0) -1 else 1) / PI
-        return Moon(pos, phase, (1 + cos(inc)) / 2)
+        return Moon(pos, phase)
     }
 }

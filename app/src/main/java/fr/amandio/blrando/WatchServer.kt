@@ -2,6 +2,8 @@ package fr.amandio.blrando
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
@@ -26,15 +28,20 @@ import java.util.concurrent.Executors
  *   GET /blrando.appcache  -> its AppCache manifest
  *   GET /w                 -> redirect to the watch interface
  *   GET /watch/<file>      -> watch interface (index.html, style.css, main.js, link.js), bundled as assets
- *   GET /frame, /beat      -> last map frame / last heartbeat (JSON, see WatchFeed)
+ *   GET /frame, /beat      -> last map frame / last heartbeat (JSON, see WatchFeed); 204 when the page has it already
+ *                             (?seen=<its "at">): a frame is large, and asked for every second
  *   GET /msg?b=<base64>    -> message from the watch (JSON), handled by WatchLink
  */
 object WatchServer {
     const val PORT = 8765
     private const val TAG = "BLRando"
 
-    @Volatile var lastFrame: String = "{}"
-    @Volatile var lastBeat: String = "{}"
+    /** What a watch page gets; [at] tells one from the next (0 = nothing yet). */
+    class Answer(val at: Long, json: String) {
+        val body = json.toByteArray()
+    }
+    @Volatile var lastFrame = Answer(0, "{}")
+    @Volatile var lastBeat = Answer(0, "{}")
 
     private var server: ServerSocket? = null
     private val pool = Executors.newFixedThreadPool(12) // several watches polling every second
@@ -59,11 +66,35 @@ object WatchServer {
             }
             synchronized(this) { if (server === s) server = null } // the next start() opens a new one
         }, "watch-server").apply { isDaemon = true; start() }
-        Log.i(TAG, "watch server on ${url() ?: "?"}")
+        Log.i(TAG, "watch server on ${url(app) ?: "?"}")
     }
 
-    /** Hotspot interfaces (ap_br_swlan0, swlan0...). Not wlan0 (a Wi-Fi we joined) nor rmnet (mobile data). */
-    private fun isHotspot(name: String) = name.startsWith("ap") || name.startsWith("swlan")
+    /**
+     * Is this network interface the phone's hotspot, by its name? Yes for Samsung's (ap_br_swlan0, swlan0) and Android's
+     * own names (ap_br_wlan1, softap0). No for wlan0 (a Wi-Fi we joined) and rmnet (mobile data). Null for wlan1 and
+     * the next ones: the hotspot of some phones, or a second Wi-Fi we joined.
+     */
+    internal fun isHotspotName(name: String): Boolean? = when {
+        name.startsWith("ap") || name.startsWith("swlan") || name.startsWith("softap") -> true
+        Regex("wlan[1-9]").matches(name) -> null
+        else -> false
+    }
+
+    private fun isHotspot(ctx: Context, name: String) = isHotspotName(name) ?: !joined(ctx, name)
+
+    /** The interface is a Wi-Fi we joined: Android got an address or a way out from it. In doubt, yes. */
+    @Suppress("DEPRECATION") // allNetworks: its replacement only tells the networks to come
+    private fun joined(ctx: Context, name: String): Boolean = try {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        cm.allNetworks.any { network ->
+            val link = cm.getLinkProperties(network)
+            link?.interfaceName == name && (link.dhcpServerAddress != null || link.routes.any { it.isDefaultRoute } ||
+                cm.getNetworkCapabilities(network)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) != false)
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "network $name: $e")
+        true
+    }
 
     /**
      * Request of a device connected to the hotspot. Never one of this phone's own apps, which could otherwise read
@@ -76,13 +107,13 @@ object WatchServer {
         fun interfaceOf(a: InetAddress) = try { NetworkInterface.getByInetAddress(a)?.name } catch (_: Exception) { null }
         if (local.isLoopbackAddress || interfaceOf(remote) != null)
             return ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
-        return interfaceOf(local)?.let { isHotspot(it) } == true
+        return interfaceOf(local)?.let { isHotspot(ctx, it) } == true
     }
 
     /** Address to type in the watch browser, null while the hotspot is off. */
-    fun url(): String? {
+    fun url(ctx: Context): String? {
         val ip = NetworkInterface.getNetworkInterfaces().toList()
-            .filter { it.isUp && isHotspot(it.name) }
+            .filter { it.isUp && isHotspot(ctx, it.name) }
             .flatMap { it.inetAddresses.toList() }
             .filterIsInstance<Inet4Address>()
             .map { it.hostAddress }
@@ -115,10 +146,10 @@ object WatchServer {
                     // The kept home page looks for the phone with it, from its old address (CORS)
                     route == "/ping" -> send(out, 200, "text/plain", "BLRando".toByteArray(), cors = true)
                     route == "/w" || route == "/w/" -> redirect(out, "/watch/index.html")
-                    route == "/frame" -> { wakeFeed(ctx, pageId(query), screenOn(query)); send(out, 200, "application/json", lastFrame.toByteArray()) }
-                    route == "/beat" -> { wakeFeed(ctx, pageId(query), screenOn(query)); send(out, 200, "application/json", lastBeat.toByteArray()) }
+                    route == "/frame" -> { wakeFeed(ctx, pageId(query), screenOn(query)); answer(out, query, lastFrame) }
+                    route == "/beat" -> { wakeFeed(ctx, pageId(query), screenOn(query)); answer(out, query, lastBeat) }
                     route == "/msg" -> {
-                        val b = query?.split("&")?.firstOrNull { it.startsWith("b=") }?.substring(2)
+                        val b = param(query, "b")
                         if (b != null) {
                             val json = JSONObject(String(Base64.decode(URLDecoder.decode(b, "UTF-8"), Base64.DEFAULT)))
                             main.post { WatchLink.onMessage(ctx, json) }
@@ -159,18 +190,23 @@ object WatchServer {
 
     /** Battery sent with the poll, and the watch model read from the browser's User-Agent (SM-R800...). */
     private fun noteWatch(id: String, query: String?, userAgent: String) {
-        query?.split("&")?.firstOrNull { it.startsWith("batt=") }?.substring(5)?.toIntOrNull()
-            ?.takeIf { it in 0..100 }?.let { Session.watchBatts[id] = it }
+        param(query, "batt")?.toIntOrNull()?.takeIf { it in 0..100 }?.let { Session.watchBatts[id] = it }
         Regex("SM-[A-Z]\\d{3}").find(userAgent)?.value?.let { Session.watchModels[id] = it }
     }
 
     /** "id" parameter of a poll (/frame?id=...): which watch page asks; "" for old pages. */
-    private fun pageId(query: String?): String =
-        query?.split("&")?.firstOrNull { it.startsWith("id=") }?.substring(3)?.take(32) ?: ""
+    private fun pageId(query: String?): String = param(query, "id")?.take(32) ?: ""
 
     /** "on" parameter of a poll: the watch page is on screen; null for old pages. */
-    private fun screenOn(query: String?): Boolean? =
-        query?.split("&")?.firstOrNull { it.startsWith("on=") }?.let { it == "on=1" }
+    private fun screenOn(query: String?): Boolean? = param(query, "on")?.let { it == "1" }
+
+    private fun param(query: String?, name: String): String? =
+        query?.split("&")?.firstOrNull { it.startsWith("$name=") }?.substring(name.length + 1)
+
+    private fun answer(out: OutputStream, query: String?, a: Answer) {
+        val seen = a.at != 0L && param(query, "seen")?.toLongOrNull() == a.at
+        send(out, if (seen) 204 else 200, "application/json", if (seen) ByteArray(0) else a.body)
+    }
 
     private fun asset(ctx: Context, out: OutputStream, name: String) {
         if (name.contains("..") || name.isEmpty()) return send(out, 404, "text/plain", ByteArray(0))

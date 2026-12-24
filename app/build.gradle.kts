@@ -38,6 +38,10 @@ android {
     lint {
         abortOnError = false
     }
+    // Tests on the PC (src/test): the few Android calls they meet do nothing
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
     namespace = "fr.amandio.blrando"
 }
 
@@ -58,4 +62,6 @@ tasks.named("preBuild") { dependsOn(copyWatchAssets) }
 
 dependencies {
     implementation("org.osmdroid:osmdroid-android:6.1.20")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("net.sf.kxml:kxml2:2.3.0") // the XML parser of Android, for GpxTest
 }

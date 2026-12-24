@@ -87,5 +87,10 @@
             android:name=".TrackingService"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <!-- Self-update: result of the installation (AppUpdater.kt) -->
+        <receiver
+            android:name=".InstallStatusReceiver"
+            android:exported="false" />
     </application>
 </manifest>

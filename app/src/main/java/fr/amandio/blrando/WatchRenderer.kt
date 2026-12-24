@@ -41,8 +41,6 @@ class WatchRenderer(private val tiles: WatchTiles) {
 
     class Snapshot(
         val center: GeoPoint,
-        val heading: Float?,
-        val headingUp: Boolean,
         /** Fractional zoom: tiles of the whole level, drawn larger for the fraction. */
         val zoom: Double,
         val reference: List<List<GeoPoint>>,
@@ -79,9 +77,6 @@ class WatchRenderer(private val tiles: WatchTiles) {
             put("t", "frame")
             put("img", Base64.encodeToString(jpeg, Base64.NO_WRAP))
             put("zoom", s.zoom)
-            // Map drawn north up; the watch turns it with its own compass.
-            // heading = walking direction in degrees from north (GPS), null = unknown
-            put("northUp", !s.headingUp)
             // Track ends: [x, y] pixels from the image center (north up), or null
             put("car", pixel(s, s.start) ?: JSONObject.NULL)
             put("flag", pixel(s, s.finish) ?: JSONObject.NULL)
@@ -106,14 +101,12 @@ class WatchRenderer(private val tiles: WatchTiles) {
         val n = 1 shl z
         val cx = worldX(s.center.longitude, n, worldTile)
         val cy = worldY(s.center.latitude, n, worldTile)
-        val rotation = if (s.headingUp) -(s.heading ?: 0f) else 0f
 
         c.save()
         c.translate(size / 2f, size / 2f)
-        c.rotate(rotation)
 
-        // Tiles covering the rotated square: radius = half diagonal
-        val r = size * 0.72
+        // Tiles covering the image, always drawn north up: the watch turns it
+        val r = size / 2.0
         val tx0 = floor((cx - r) / worldTile).toInt()
         val tx1 = floor((cx + r) / worldTile).toInt()
         val ty0 = floor((cy - r) / worldTile).toInt().coerceAtLeast(0)

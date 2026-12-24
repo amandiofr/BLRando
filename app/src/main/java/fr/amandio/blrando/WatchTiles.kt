@@ -85,7 +85,7 @@ class WatchTiles(private val onArrived: () -> Unit) {
             when (TilePrefetcher.download(source, writer, index)) {
                 // Not in the cache all the same (storage full): not asked again at each image
                 TilePrefetcher.Result.OK -> if (writer.exists(source, index)) arrived++ else failed[index] = System.currentTimeMillis()
-                TilePrefetcher.Result.FAILED -> failed[index] = System.currentTimeMillis()
+                TilePrefetcher.Result.FAILED, TilePrefetcher.Result.OFFLINE -> failed[index] = System.currentTimeMillis()
                 TilePrefetcher.Result.STOP -> {
                     pausedUntil = System.currentTimeMillis() + REFUSED_MS
                     lock.withLock { queue.clear() }

@@ -9,9 +9,6 @@ import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.hypot
 
-/** [segStart]: first point after a GPS jump, not joined to the previous one. */
-class TrailPoint(val point: GeoPoint, val time: Long, val segStart: Boolean = false)
-
 /**
  * State shared by the tracking service and the UI. Two independent switches:
  *  - [guiding] ("Fil"): watch the distance to the reference track, alert when straying;
@@ -28,10 +25,6 @@ object Session {
     private const val MAX_GUIDE_ACCURACY_M = 100f
     /** A position older than this is not where we are: neither the first point of a trail, nor a reason to alert. */
     private const val FRESH_MS = 10_000L
-    /** Minimum spacing of trail points, to avoid "balls of wool" during breaks. */
-    private const val MIN_STEP_M = 5.0
-    /** Above 30 km/h a move is a GPS jump or a vehicle, not walking (even running downhill). */
-    private const val MAX_SPEED_MS = 30.0 / 3.6
     /** No GPS fix for this long while tracking: the GPS is considered lost. */
     const val GPS_LOST_MS = 60_000L
     /** Heading is computed over at least this distance, so GPS jitter doesn't spin the map. */
@@ -112,9 +105,9 @@ object Session {
     /** File name without extension, AAAAMMJJ_HHMM. */
     var recordName = ""
         private set
-    val trail = ArrayList<TrailPoint>()
-    var distanceM = 0.0
-        private set
+    private val recorded = Trail()
+    val trail: List<TrailPoint> get() = recorded.points
+    val distanceM get() = recorded.distanceM
     /** The last save of the recording failed (storage full...). */
     var saveFailed = false
     /** Height of the sea level above the WGS84 ellipsoid here, null while unknown (see [Geoid]). */
@@ -228,12 +221,10 @@ object Session {
         recording = true
         startTime = System.currentTimeMillis()
         recordName = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date(startTime))
-        trail.clear()
-        distanceM = 0.0
+        recorded.clear()
         saveFailed = false
         // Not the last known position of the phone (home, hours ago...): only where we are now
-        val here = position
-        if (here != null && (freshFix()?.accuracy ?: Float.MAX_VALUE) <= MAX_ACCURACY_M) trail.add(TrailPoint(here, startTime))
+        freshFix()?.let { if (it.accuracy <= MAX_ACCURACY_M) record(it) }
         notifyChanged()
     }
 
@@ -249,14 +240,13 @@ object Session {
     fun onFix(loc: Location, fromService: Boolean) {
         if (tracked && !fromService) return
         if (fromService && loc.accuracy <= MAX_GUIDE_ACCURACY_M) lastServiceFix = System.currentTimeMillis()
-        // The altitude is the GPS one, above the ellipsoid: Gpx.write turns it into an altitude above the sea
-        val p = GeoPoint(loc.latitude, loc.longitude, loc.altitude)
+        val p = pointOf(loc)
         position = p
         lastFix = loc
         // Not with the last known position of the phone: walking direction from home to here
         if (loc.accuracy <= MAX_ACCURACY_M && freshFix() != null) {
             updateHeading(p)
-            if (recording && fromService) addToTrail(p, loc.accuracy, loc.time)
+            if (recording && fromService) record(loc)
         }
         if (guiding && fromService) checkReference(p, loc.accuracy)
         notifyChanged()
@@ -275,24 +265,10 @@ object Session {
         }
     }
 
-    private fun addToTrail(p: GeoPoint, accuracy: Float, time: Long) {
-        val last = trail.lastOrNull()
-        if (last == null) {
-            trail.add(TrailPoint(p, time))
-            return
-        }
-        val d = last.point.distanceToAsDouble(p)
-        val dt = (time - last.time).coerceAtLeast(1L) / 1000.0
-        if (d / dt > MAX_SPEED_MS) {
-            // Faster than any hiker (GPS jump, car...): new segment, the jump is not distance walked
-            trail.add(TrailPoint(p, time, segStart = true))
-            return
-        }
-        if (d >= maxOf(MIN_STEP_M, accuracy / 2.0)) {
-            trail.add(TrailPoint(p, time))
-            distanceM += d
-        }
-    }
+    /** The altitude is the GPS one, above the ellipsoid: Gpx.write turns it into an altitude above the sea. */
+    private fun pointOf(loc: Location) = GeoPoint(loc.latitude, loc.longitude, loc.altitude)
+
+    private fun record(loc: Location) = recorded.add(pointOf(loc), loc.accuracy, loc.time)
 
     private fun updateHeading(p: GeoPoint) {
         val moved = recent.isEmpty() || recent.last().distanceToAsDouble(p) >= 3.0

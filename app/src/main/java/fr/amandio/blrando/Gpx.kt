@@ -37,9 +37,8 @@ object Gpx {
         }
     }
 
-    /** Reads tracks (trkseg) and routes (rte) as polylines, and the waypoints of [Poi]. */
-    fun parse(input: InputStream): Track {
-        val parser = Xml.newPullParser()
+    /** Reads tracks (trkseg) and routes (rte) as polylines, and the waypoints of [Poi]. [parser]: for the tests. */
+    fun parse(input: InputStream, parser: XmlPullParser = Xml.newPullParser()): Track {
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
         parser.setInput(input, null)
         val segments = ArrayList<MutableList<GeoPoint>>()

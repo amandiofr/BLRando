@@ -2,7 +2,8 @@
  * Link with the phone. Messages from the phone (JSON):
  *   { t:"frame", img:"<jpeg base64>", rec:true|false,
  *     dist:"12.4 km", dur:"3 h 25", off:62 | null,
- *     northUp: true, heading: walking direction in degrees from north (GPS) | null }
+ *     heading: walking direction in degrees from north (GPS) | null,
+ *     at: when it was made (ms), different for each message }
  *     car, flag: [x, y] pixels of the track ends from the image center | null (frames only)
  *     sun: {az, alt}, moon: {az, alt, phase} in degrees, phase 0..1 (0.5 = full) | absent
  *   The map is north up and centered on the hiker; the watch turns it with its compass
@@ -12,8 +13,8 @@
  *   { t:"zoom", delta:+1|-1 }   { t:"hello" }
  *   Each one carries this page's id and a number (n): sent again when it gets no answer, done once by the phone.
  *
- * On the watch: Samsung Accessory (SAP) — to be written once the certificate works.
- * In the browser preview: a fake phone that sends a sample map.
+ * On the watch: HTTP requests to the phone (WatchServer). Opened as a file (preview): a fake phone that sends a
+ * sample map.
  */
 var Link = (function () {
     'use strict';
@@ -21,7 +22,6 @@ var Link = (function () {
     // This page's id: several watches can share the phone, each one is told apart by it
     // (?as=<id> in the preview: speak as a given watch page, for screenshots)
     var ID = (/[?&]as=([a-z0-9]{1,16})/.exec(location.search) || [])[1] || Math.random().toString(36).slice(2, 10);
-    var onTizen = typeof tizen !== 'undefined' && typeof webapis !== 'undefined' && webapis.sa;
 
     function emit(msg) { handlers.forEach(function (h) { h(msg); }); }
 
@@ -75,20 +75,37 @@ var Link = (function () {
         };
     }
 
-    /* Preview served by watch-preview/bridge.py: live frames from the real phone over adb */
+    /* The phone, over HTTP (or watch-preview/bridge.py, which passes on the frames of a real phone over adb) */
     function bridge() {
-        var last = {}; // last answer for each path, without its parameters
+        var STALL_MS = 3000;
+        var last = {};  // last answer for each path, without its parameters
+        var seen = {};  // its "at": the phone then answers 204 (nothing new) instead of sending it again
+        var asked = {}; // request under way for each path
+
+        /**
+         * One request at a time for each path: on a slow Wi-Fi, several would share the link, all end too late, and
+         * the map would stand still. One that gets nothing for STALL_MS (Wi-Fi hiccup, watch just woken up) is dropped.
+         */
         function poll(path) {
-            var x = new XMLHttpRequest();
-            x.open('GET', path + q(), true);
-            // A request stuck by a Wi-Fi hiccup is dropped, so it doesn't hold up the next ones
-            x.timeout = 8000;
+            var before = asked[path];
+            if (before) {
+                if (Date.now() - before.heard < STALL_MS) return;
+                before.xhr.abort();
+            }
+            var x = new XMLHttpRequest(), me = asked[path] = { xhr: x, heard: Date.now() };
+            x.open('GET', path + q() + (seen[path] ? '&seen=' + seen[path] : ''), true);
+            x.onprogress = function () { me.heard = Date.now(); };
             x.onload = function () {
                 if (x.status === 200 && x.responseText.length > 2 && x.responseText !== last[path]) {
                     last[path] = x.responseText;
-                    try { emit(JSON.parse(x.responseText)); } catch (e) { /* partial file */ }
+                    try {
+                        var m = JSON.parse(x.responseText);
+                        seen[path] = m.at;
+                        emit(m);
+                    } catch (e) { /* partial file */ }
                 }
             };
+            x.onloadend = function () { if (asked[path] === me) asked[path] = null; };
             x.send();
         }
         // Travel with each poll: our screen state (the phone only draws maps for a screen that is on), and our
@@ -132,8 +149,7 @@ var Link = (function () {
         };
     }
 
-    var transport = onTizen ? null /* SAP, later */
-        : (location.protocol.indexOf('http') === 0 ? bridge() : fakePhone());
+    var transport = location.protocol.indexOf('http') === 0 ? bridge() : fakePhone();
 
     return {
         id: ID,
@@ -141,6 +157,6 @@ var Link = (function () {
         battery: function () { return battery; },
         onMessage: function (h) { handlers.push(h); },
         /** Sends [msg]; done(true) once the phone has it, done(false) when it could not be reached. */
-        send: function (msg, done) { msg.id = ID; if (transport) transport.send(msg, done); }
+        send: function (msg, done) { msg.id = ID; transport.send(msg, done); }
     };
 })();

@@ -30,7 +30,6 @@ import android.widget.Button
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
-import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
@@ -51,12 +50,8 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import kotlin.math.abs
-import kotlin.math.atan
 import kotlin.math.hypot
-import kotlin.math.ln
 import kotlin.math.log2
-import kotlin.math.sinh
-import kotlin.math.tan
 
 class MainActivity : Activity() {
 
@@ -187,6 +182,7 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         Session.appVisible = true
+        TilePrefetcher.retry(this, Session.reference)
     }
 
     override fun onStop() {
@@ -271,7 +267,8 @@ class MainActivity : Activity() {
         map.isVerticalMapRepetitionEnabled = false
         map.controller.setZoom(prefs.getFloat("zoom", 15f).toDouble())
         map.controller.setCenter(GeoPoint(prefs.getFloat("lat", 48.58f).toDouble(), prefs.getFloat("lon", 7.75f).toDouble()))
-        map.post { syncWatchZoom() } // after layout: the zoom offset needs the map size
+        // After layout: the zoom offset needs the map size. Not when the watch's view is about to be applied here
+        map.post { if (seenWatchSeq == Session.watchViewSeq) syncWatchZoom() }
         // The watch follows the phone's zoom (minus the fixed offset, see zoomOffset); the bezel adjusts it after
         map.addMapListener(object : org.osmdroid.events.MapListener {
             override fun onScroll(event: org.osmdroid.events.ScrollEvent?): Boolean {
@@ -347,8 +344,8 @@ class MainActivity : Activity() {
         map.controller.stopPanning() // the map may still be flung
     }
 
-    /** Last watch view change applied to the phone map. */
-    private var seenWatchSeq = Session.watchViewSeq
+    /** Last watch view change applied to the phone map. A new screen starts with what a connected watch shows. */
+    private var seenWatchSeq = if (Session.watchConnected) -1 else Session.watchViewSeq
     private var seenWatchCenter = Session.watchCenter
     private var seenRecenter = Session.recenterSeq
 
@@ -389,7 +386,7 @@ class MainActivity : Activity() {
         val raw = Session.roundZoom(map.zoomLevelDouble - zoomOffset())
         // Same zoom as the watch already (e.g. a wide "englober" set by the watch): nothing to do
         if (raw == Session.roundZoom(Session.watchZoom)) return
-        val z = raw.coerceIn(WatchFeed.MIN_ZOOM, WatchFeed.MAX_ZOOM)
+        val z = WatchFeed.clampZoom(raw)
         if (z != Session.watchZoom) {
             Session.watchZoom = z
             TrackingService.feed?.requestFrame()
@@ -409,7 +406,7 @@ class MainActivity : Activity() {
 
     /** Address of the watch page (Wi-Fi or the phone's hotspot). */
     private fun showWatchAddress() {
-        val url = WatchServer.url()
+        val url = WatchServer.url(this)
         AlertDialog.Builder(this)
             .setTitle(R.string.watch_title)
             .setMessage(
@@ -508,39 +505,7 @@ class MainActivity : Activity() {
         }
         // The shared fit, same view on both screens, also kept for a watch that connects later
         // (followWatchView applies it here)
-        map.post { if (!WatchFeed.fitView()) frame(pts) }
-    }
-
-    /** Zoom showing all [pts] on the phone map, or null before layout. */
-    private fun fitZoom(pts: List<GeoPoint>): Double? {
-        if (pts.isEmpty()) return null
-        val bb = BoundingBox.fromGeoPointsSafe(pts)
-        // Small margin only: the floating buttons may cover the track's edges
-        val availW = map.width - 2 * dp(24f)
-        val availH = map.height - 2 * dp(24f)
-        if (availW <= 0 || availH <= 0) return null
-        val tile = org.osmdroid.util.TileSystem.getTileSize()
-        val lonFrac = (bb.lonEast - bb.lonWest) / 360.0
-        fun mercY(lat: Double) = ln(tan(Math.PI / 4 + Math.toRadians(lat) / 2))
-        val latFrac = (mercY(bb.latNorth) - mercY(bb.latSouth)) / (2 * Math.PI)
-        val zx = if (lonFrac > 0) log2(availW / (lonFrac * tile)) else 18.0
-        val zy = if (latFrac > 0) log2(availH / (latFrac * tile)) else 18.0
-        return minOf(zx, zy, 17.0).coerceAtLeast(map.minZoomLevel)
-    }
-
-    /**
-     * Centers [pts] on screen and zooms so they fill the space left by the controls
-     * (osmdroid's zoomToBoundingBox leaves it much too small with scaled tiles).
-     */
-    private fun frame(pts: List<GeoPoint>) {
-        val zoom = fitZoom(pts) ?: return
-        val bb = BoundingBox.fromGeoPointsSafe(pts)
-        fun mercY(lat: Double) = ln(tan(Math.PI / 4 + Math.toRadians(lat) / 2))
-        map.controller.setZoom(zoom)
-        map.controller.setCenter(GeoPoint(
-            Math.toDegrees(atan(sinh((mercY(bb.latNorth) + mercY(bb.latSouth)) / 2))),
-            (bb.lonEast + bb.lonWest) / 2,
-        ))
+        map.post { WatchFeed.fitView() }
     }
 
     // ---------------------------------------------------------------- banner and buttons
@@ -842,6 +807,7 @@ class MainActivity : Activity() {
             .setMessage(getString(R.string.remove_track_question, Session.referenceName ?: getString(R.string.unnamed)))
             .setPositiveButton(R.string.remove) { _, _ ->
                 refFile.delete()
+                TilePrefetcher.stop()
                 Session.reference = emptyList()
                 Session.referenceName = null
                 Session.referencePois = emptyList()

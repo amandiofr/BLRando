@@ -16,6 +16,9 @@ Release builds are signed with a key kept outside the repo: a git-ignored `keyst
 path of a `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Without it, the release
 build falls back to the debug key.
 
+Tests on the PC, without a phone (`app/src/test/`: recorded track, GPX files, versions, zoom limits, sun and moon):
+`gradlew testDebugUnitTest`.
+
 ## Releases and self-update
 
 `gradlew assembleRelease`, then a GitHub release on this repo: tag `vX.Y.Z` (= `versionName`), asset `BLRando.apk`.
@@ -31,12 +34,16 @@ started during the download goes first: the update is offered again at the next 
 - `RecordingFile` rewrites the GPX of Download/BLRando every 30 s and at the end. Rewriting empties a file first, so
   each version goes to a copy in the app's storage before (`files/recordings`). A copy left there (app killed, storage
   full) is put in the Download folder at the next opening. A stopped recording that could not be written stays in
-  memory and the app offers to try again.
+  memory and the app offers to try again. Nothing is written during a break, when the track has no new point.
+- `Trail` chooses the points of the track. A move faster than 30 km/h is a GPS jump or a car: it is not distance
+  walked, and the track starts again after it. The speed is measured from the last position received, not only from
+  the last point of the track, which is old after a break.
 - Altitudes are above the sea: `Geoid` finds the height of the sea level above the GPS ellipsoid (Android 14+ table, or
   the GPS chip's GGA sentences before). Unknown: no `<ele>` at all.
 - `TrackingService` vibrates as an alarm (the others may be muted in battery saver): three long pulses off track,
   repeated every minute; five short ones when the GPS is lost (no fix better than 100 m for 60 s, or GPS switched
-  off), repeated every 5 min; one short pulse when it is over. Between 25 and 100 m, the accuracy is held against the
+  off, also when the lifebuoy is switched on with the GPS already lost), repeated every 5 min; one short pulse when it
+  is over. Between 25 and 100 m, the accuracy is held against the
   alert: it only starts when the hiker is off track for sure. The phone is kept awake while the lifebuoy is on.
 - Started by the watch with the app not on screen, the service needs the "allow all the time" location: this is
   checked before starting it, since a service that then cannot use the location crashes the app.
@@ -47,6 +54,12 @@ English (default, `res/values`), French, German and Portuguese (`values-fr`, `va
 the phone's language; Android's per-app language setting can override it (`res/xml/locales_config.xml`).
 The phone sends its resolved language (`lang_code`) to the watch in every message, and `watch/i18n.js` holds
 the watch page's texts. The watch home page (`watch/home.html`) is filled in by `WatchServer`.
+
+## Map without network
+
+`TilePrefetcher` downloads the map around the track, one tile at a time. After 5 failures in a row, or without
+network, it waits 5 minutes between two tries, or until the app is opened again. A new track replaces the download
+under way.
 
 ## Why a web page on the watch
 
@@ -60,6 +73,9 @@ The watch's Internet browser displays a page (`watch/`, bundled as `assets/watch
   downloaded on another thread (`WatchTiles`): the image waits 1 s for them at most, then comes again as they arrive;
 - `/beat`: a small status every 10 s (recording, distance, off track, GPS lost, phone battery, sun and moon
   azimuth and altitude, moon phase, sunset time — `Sky`, SunCalc formulas);
+- the page asks for both every second, but one request at a time for each, dropped after 3 s without any data: on a slow
+  Wi-Fi, requests piled up and no image arrived in time. Each answer has a time (`at`), sent back with the next request
+  (`seen=`): the phone answers 204 when there is nothing new, instead of the same image again;
 - `/msg?b=<base64 JSON>`: watch to phone messages (zoom, pan, menu commands), handled by `WatchLink`. The watch sends
   them one at a time, again every 0.7 s until it gets the 204 answer, and gives up after 15 s (alarm and message on
   the watch). Each one has a growing number `n`, so the phone does it only once.
@@ -77,13 +93,16 @@ time with a 1.5 s timeout (images were too slow: the browser loads ~10 at once),
 works over plain HTTP, service workers don't.
 
 The page reloads itself when BLRando is updated (`ver` field). The server only answers devices connected to the
-hotspot, never a shared Wi-Fi nor another app of the phone. Debug builds also accept loopback, for `adb forward` tests.
+hotspot, never a shared Wi-Fi nor another app of the phone. The hotspot is recognized by the name of its network
+interface (`ap*`, `swlan*`, `softap*`; `wlan1` and the next ones when Android doesn't list them as a Wi-Fi the phone
+joined). Tried on Samsung phones only. Debug builds also accept loopback, for `adb forward` tests.
 
 ## Zoom between the two screens
 
 The phone zoom is the watch zoom plus a fixed offset computed from the two screen widths (`zoomOffset`, about +1.1
 on a Galaxy S25). "Whole track" gives the same result whichever device asks, and fills both screens.
-"Back to position" uses the walking zoom (`CENTER_ZOOM`, 15 on the watch).
+"Back to position" uses the walking zoom (`CENTER_ZOOM`, 15 on the watch). The bezel and a pinch go from 10 to 17, or
+from the zoom of the whole track when it is wider than that.
 
 ## Watch browser quirks (handled in `watch/main.js`)
 

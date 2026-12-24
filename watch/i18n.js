@@ -11,7 +11,7 @@ var I18n = (function () {
             gpsLost: '⚠ GPS lost on the phone',
             phone: 'Phone', watch: 'Watch',
             startQ: 'Start?', stopQ: 'Stop?',
-            trackLoaded: 'Track loaded', notRecording: 'Not recording', recording: '● Recording',
+            recording: '● Recording',
             tapAgain: 'Tap again', notSent: '⚠ Not sent, try again'
         },
         fr: {
@@ -20,7 +20,7 @@ var I18n = (function () {
             gpsLost: '⚠ GPS perdu sur le téléphone',
             phone: 'Téléphone', watch: 'Montre',
             startQ: 'Démarrer ?', stopQ: 'Arrêter ?',
-            trackLoaded: 'Trace chargée', notRecording: 'Pas d\'enregistrement', recording: '● Enregistrement',
+            recording: '● Enregistrement',
             tapAgain: 'Toucher encore', notSent: '⚠ Non envoyé, réessaie'
         },
         de: {
@@ -29,7 +29,7 @@ var I18n = (function () {
             gpsLost: '⚠ GPS auf dem Telefon verloren',
             phone: 'Telefon', watch: 'Uhr',
             startQ: 'Starten?', stopQ: 'Beenden?',
-            trackLoaded: 'Route geladen', notRecording: 'Keine Aufzeichnung', recording: '● Aufzeichnung',
+            recording: '● Aufzeichnung',
             tapAgain: 'Nochmal tippen', notSent: '⚠ Nicht gesendet, versuche es erneut'
         },
         pt: {
@@ -38,7 +38,7 @@ var I18n = (function () {
             gpsLost: '⚠ GPS perdido no telemóvel',
             phone: 'Telemóvel', watch: 'Relógio',
             startQ: 'Iniciar?', stopQ: 'Parar?',
-            trackLoaded: 'Trilho carregado', notRecording: 'Sem gravação', recording: '● A gravar',
+            recording: '● A gravar',
             tapAgain: 'Toca outra vez', notSent: '⚠ Não enviado, tenta outra vez'
         }
     };

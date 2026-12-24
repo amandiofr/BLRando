@@ -1,7 +1,7 @@
 """
 BLRando watch simulation bridge (PC side, debug builds only).
 
-- Serves C:\\Android\\BLRando over http://localhost:8765 (open /watch-preview/preview.html).
+- Serves the watch page and its preview over http://localhost:8765 (open /watch-preview/preview.html).
 - Walks the phone along its reference track: one fake GPS fix every WALK_PERIOD seconds (adb broadcast).
 - Fetches the phone's last watch frame (files/watch/frame.json) and serves it at /frame.
 - Serves the phone's last heartbeat (files/watch/beat.json) at /beat.
@@ -23,7 +23,7 @@ import urllib.parse
 
 ADB = os.path.expandvars(r"%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe")
 PKG = "fr.amandio.blrando"
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 PORT = 8765
 WALK_PERIOD = 2.0
 
@@ -121,9 +121,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
         elif url.path == "/msg":
-            # Watch -> phone message, base64 JSON, delivered to WatchLink by the debug receiver
+            # Watch -> phone message, base64 JSON, delivered to WatchLink by the debug receiver.
+            # Nothing but base64: it ends up in a command line run by the phone's shell
             b = urllib.parse.parse_qs(url.query).get("b", [""])[0]
-            if b:
+            if re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", b):
                 print("watch ->", __import__("base64").b64decode(b).decode("utf-8", "replace"))
                 broadcast("DEBUG_MSG", "--es", "b64", b)  # before answering: the page's messages stay in order
             self.send_response(204)
@@ -135,6 +136,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
         else:
             super().do_GET()
+
+    def send_head(self):
+        """Files (GET and HEAD): those of the watch page and of its preview, not the rest of the project."""
+        path = os.path.realpath(self.translate_path(self.path))
+        if not any(path.startswith(os.path.join(ROOT, d) + os.sep) for d in ("watch", "watch-preview")):
+            self.send_error(404)
+            return None
+        return super().send_head()
 
 
 def main():

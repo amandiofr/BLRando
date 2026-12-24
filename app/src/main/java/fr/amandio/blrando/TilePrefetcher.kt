@@ -27,6 +27,8 @@ import kotlin.math.tan
  *  - only tiles missing from the cache;
  *  - a cap on the total number of tiles (the most detailed zoom is dropped first);
  *  - stops when the server answers 429 (too many requests) or 403 (blocked).
+ * Without network it waits, and tries again every [WAIT_MS] or when the app is opened: insisting would drain the
+ * battery on a hike.
  */
 object TilePrefetcher {
     private const val TAG = "BLRando"
@@ -36,13 +38,23 @@ object TilePrefetcher {
     private const val CORRIDOR_M = 400.0
     private const val MAX_TILES = 2500
     private const val PAUSE_MS = 300L
+    /** After this many failures in a row, the network (or the server) is considered gone for now. */
+    private const val MAX_FAILURES = 5
+    private const val WAIT_MS = 300_000L
 
+    /** The download under way: any other one still running must stop. */
     @Volatile private var job: Thread? = null
+    @Volatile private var waiting = false
 
+    /** Main thread. */
     fun start(ctx: Context, lines: List<List<GeoPoint>>) {
         val app = ctx.applicationContext
-        job?.interrupt()
-        job = Thread { run(app, lines) }.apply { isDaemon = true; start() }
+        val before = job
+        val download = Thread { run(app, lines) }.apply { isDaemon = true }
+        waiting = false
+        job = download
+        before?.interrupt() // wakes it up if it waits
+        download.start()
     }
 
     /** Fetches what is still missing around a track already used before, unless a download is under way. */
@@ -50,10 +62,24 @@ object TilePrefetcher {
         if (job?.isAlive != true && lines.isNotEmpty()) start(ctx, lines)
     }
 
+    /** The app is opened again: the network may be back. Nothing if the server refused us. */
+    fun retry(ctx: Context, lines: List<List<GeoPoint>>) {
+        if (waiting && lines.isNotEmpty()) start(ctx, lines)
+    }
+
+    /** The reference track was removed: its map is not needed any more. */
+    fun stop() {
+        val before = job
+        waiting = false
+        job = null
+        before?.interrupt()
+    }
+
     private fun run(ctx: Context, lines: List<List<GeoPoint>>) {
         val source = App.OPEN_TOPO_MAP as OnlineTileSourceBase
-        if (!online(ctx)) return
         val writer = SqlTileWriter()
+        // Not the interrupted state of the thread: Android's network code clears it
+        fun replaced() = job !== Thread.currentThread()
         try {
             // Tiles to cover, coarse zooms first; drop the finest zooms if over the cap
             var zoomMax = MAX_ZOOM
@@ -66,15 +92,28 @@ object TilePrefetcher {
             val missing = wanted.filter { !writer.exists(source, it) }
             if (missing.isEmpty()) return
             var done = 0
-            for (index in missing) {
-                if (Thread.currentThread().isInterrupted) return
+            var failures = 0
+            val queue = ArrayDeque(missing)
+            while (queue.isNotEmpty()) {
+                if (replaced()) return
+                if (failures >= MAX_FAILURES || !online(ctx)) {
+                    Log.i(TAG, "no network, prefetch waits at $done/${missing.size}")
+                    waiting = true
+                    Thread.sleep(WAIT_MS)
+                    if (replaced()) return
+                    waiting = false
+                    failures = MAX_FAILURES - 1 // one try, then wait again
+                    continue
+                }
+                val index = queue.removeFirst()
                 when (download(source, writer, index)) {
-                    Result.OK -> done++
+                    Result.OK -> { done++; failures = 0 }
                     Result.STOP -> {
                         Log.w(TAG, "tile server refused, prefetch stopped at $done/${missing.size}")
                         return
                     }
-                    Result.FAILED -> {}
+                    Result.FAILED -> failures++
+                    Result.OFFLINE -> { failures++; queue.addLast(index) } // again later
                 }
                 Thread.sleep(PAUSE_MS)
             }
@@ -86,7 +125,8 @@ object TilePrefetcher {
         }
     }
 
-    internal enum class Result { OK, FAILED, STOP }
+    /** [FAILED]: the server doesn't give this tile; [OFFLINE]: it could not be reached; [STOP]: it refuses us. */
+    internal enum class Result { OK, FAILED, OFFLINE, STOP }
 
     /** Downloads one tile into the cache (also used by the watch renderer for missing tiles). */
     internal fun download(source: OnlineTileSourceBase, writer: SqlTileWriter, index: Long): Result {
@@ -106,7 +146,7 @@ object TilePrefetcher {
             }
         } catch (e: Exception) {
             Log.w(TAG, "tile ${MapTileIndex.toString(index)}: ${e.message}")
-            Result.FAILED
+            Result.OFFLINE
         } finally {
             conn.disconnect()
         }

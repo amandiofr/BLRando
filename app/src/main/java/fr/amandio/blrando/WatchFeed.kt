@@ -1,6 +1,7 @@
 package fr.amandio.blrando
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -15,16 +16,24 @@ import java.io.File
  *    phone battery is low), and at once after a zoom change;
  *  - always: a small heartbeat without image every [BEAT_MS], so the watch can raise its alarms
  *    (link lost, GPS lost, off track, low battery) even with its screen off.
- *
- * Until the Bluetooth link exists, the sink writes the last frame to files/watch/ (debug).
+ * [WatchServer] hands them to the watch page. Debug builds also save the last ones in files/watch/, for
+ * watch-preview/bridge.py.
  */
 class WatchFeed(private val ctx: Context) {
 
-    var sink: (JSONObject) -> Unit = { json ->
-        // Served to the watch browser by WatchServer, and saved for the adb debug bridge
-        val text = json.toString()
-        if (json.optString("t") == "frame") WatchServer.lastFrame = text else WatchServer.lastBeat = text
-        saveForDebug(json)
+    private val debug = ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
+    /**
+     * New message for the watch pages. "at" makes each one different: the page asks only for what it has not seen,
+     * and a hiker standing still (same status for 30 s) must not look like "no link with the phone".
+     */
+    private fun publish(json: JSONObject) {
+        val at = System.currentTimeMillis()
+        val text = json.put("at", at).toString()
+        val frame = json.optString("t") == "frame"
+        val answer = WatchServer.Answer(at, text)
+        if (frame) WatchServer.lastFrame = answer else WatchServer.lastBeat = answer
+        if (debug) saveForDebug(if (frame) "frame.json" else "beat.json", text)
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -53,9 +62,7 @@ class WatchFeed(private val ctx: Context) {
                 Session.watchConnected = false
                 TrackingService.sync(ctx)
             }
-            // "at" makes each heartbeat different: the watch ignores a reply identical to the previous one,
-            // so a hiker standing still (same status for 30 s) would otherwise see "no link with the phone"
-            sink(JSONObject().apply { put("t", "beat"); put("at", System.currentTimeMillis()); status(this) })
+            publish(JSONObject().apply { put("t", "beat"); status(this) })
             main.postDelayed(this, BEAT_MS)
         }
     }
@@ -150,7 +157,7 @@ class WatchFeed(private val ctx: Context) {
 
     /** From the watch: bezel turned. Zooms around what the watch shows (the hiker, or the moved view). */
     fun onZoom(delta: Int) {
-        Session.watchZoom = Session.roundZoom(Session.watchZoom + delta * Session.ZOOM_STEP).coerceIn(MIN_ZOOM, MAX_ZOOM)
+        Session.watchZoom = clampZoom(Session.roundZoom(Session.watchZoom + delta * Session.ZOOM_STEP))
         viewChanged()
     }
 
@@ -167,8 +174,6 @@ class WatchFeed(private val ctx: Context) {
         val ends = Session.referenceEnds()
         val snap = WatchRenderer.Snapshot(
             center = free ?: here,
-            heading = Session.heading,
-            headingUp = false, // the watch turns the map itself, with its compass
             zoom = Session.watchZoom,
             reference = Session.reference,
             trail = splitSegments(),
@@ -187,7 +192,7 @@ class WatchFeed(private val ctx: Context) {
                     val keys = st.keys()
                     while (keys.hasNext()) { val k = keys.next(); put(k, st.get(k)) }
                 }
-                main.post { sink(json) }
+                publish(json)
             } catch (e: Exception) {
                 Log.e("BLRando", "watch frame failed", e)
             } finally {
@@ -208,13 +213,12 @@ class WatchFeed(private val ctx: Context) {
         return out
     }
 
-    private fun saveForDebug(json: JSONObject) {
+    private fun saveForDebug(name: String, text: String) {
         try {
             val dir = File(ctx.filesDir, "watch").apply { mkdirs() }
             // Write then rename, so a reader never sees a half-written file
-            val name = if (json.optString("t") == "frame") "frame.json" else "beat.json"
             val tmp = File(dir, "$name.tmp")
-            tmp.writeText(json.toString())
+            tmp.writeText(text)
             tmp.renameTo(File(dir, name))
         } catch (e: Exception) {
             Log.w("BLRando", "cannot save watch frame: ${e.message}")
@@ -252,6 +256,13 @@ class WatchFeed(private val ctx: Context) {
             Session.watchViewSeq++
             TrackingService.feed?.requestFrame()
             Session.notifyChanged()
+        }
+
+        /** [zoom] within the limits of the bezel and of a pinch: from [MIN_ZOOM], or from the whole track if it is wider. */
+        fun clampZoom(zoom: Double): Double {
+            if (zoom >= MIN_ZOOM) return minOf(zoom, MAX_ZOOM)
+            val whole = WatchRenderer.fit(listOf(Session.fitPoints()))?.second ?: MIN_ZOOM
+            return maxOf(zoom, minOf(whole, MIN_ZOOM))
         }
 
         const val PERIOD_MS = 5_000L

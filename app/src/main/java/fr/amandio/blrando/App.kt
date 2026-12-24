@@ -14,7 +14,7 @@ class App : Application() {
         val cfg = Configuration.getInstance()
         cfg.load(this, getSharedPreferences("osmdroid", MODE_PRIVATE))
         // Tile servers require an identifying user agent
-        cfg.userAgentValue = "BLRando/0.1"
+        cfg.userAgentValue = "BLRando/" + (packageManager.getPackageInfo(packageName, 0).versionName ?: "0")
         // Tiles in filesDir (not cacheDir) so Android doesn't purge them before a hike
         val base = File(filesDir, "osmdroid")
         cfg.osmdroidBasePath = base

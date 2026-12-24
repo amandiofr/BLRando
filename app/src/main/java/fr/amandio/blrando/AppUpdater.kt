@@ -6,7 +6,6 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInstaller
 import android.net.Uri
@@ -25,10 +24,9 @@ object AppUpdater {
     private const val API_URL = "https://api.github.com/repos/amandiofr/BLRando/releases/latest"
     private const val PREFS = "update"
     private const val LAST_CHECK_DAY = "lastCheckDay"
-    private const val ACTION_STATUS = "fr.amandio.blrando.INSTALL_STATUS"
 
     /** Recording or lifebuoy on: installing would switch them off. */
-    private val hiking get() = Session.recording || Session.guiding
+    internal val hiking get() = Session.recording || Session.guiding
 
     fun checkDaily(activity: Activity) {
         if (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) return
@@ -83,7 +81,6 @@ object AppUpdater {
     private fun install(activity: Activity, apkUrl: String, page: String) {
         val app = activity.applicationContext
         Toasts.show(app, app.getString(R.string.update_downloading), long = false)
-        registerStatusReceiver(app)
         Thread {
             val installer = app.packageManager.packageInstaller
             var sessionId = -1
@@ -109,7 +106,7 @@ object AppUpdater {
                     // The download may have been long: a hike started meanwhile goes first
                     if (hiking) { postpone(app, sessionId); return@Thread }
                     val status = PendingIntent.getBroadcast(app, sessionId,
-                        Intent(ACTION_STATUS).setPackage(app.packageName),
+                        Intent(app, InstallStatusReceiver::class.java),
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
                     session.commit(status.intentSender)
                 }
@@ -123,41 +120,10 @@ object AppUpdater {
     }
 
     /** Gives up this update; offered again at the next opening of the app. */
-    private fun postpone(app: Context, sessionId: Int) {
+    internal fun postpone(app: Context, sessionId: Int) {
         Log.i("BLRando", "update postponed: hike in progress")
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(LAST_CHECK_DAY).apply()
         try { app.packageManager.packageInstaller.abandonSession(sessionId) } catch (_: Exception) { }
-    }
-
-    private var receiverRegistered = false
-
-    private fun registerStatusReceiver(app: Context) {
-        if (receiverRegistered) return
-        receiverRegistered = true
-        val filter = IntentFilter(ACTION_STATUS)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            app.registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag") app.registerReceiver(statusReceiver, filter)
-        }
-    }
-
-    private val statusReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
-                PackageInstaller.STATUS_PENDING_USER_ACTION -> if (hiking) {
-                    postpone(context, intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1))
-                } else {
-                    val confirm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
-                        intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
-                    else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
-                    confirm?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                }
-                PackageInstaller.STATUS_SUCCESS -> Unit // the app is being replaced
-                else -> Toasts.show(context, context.getString(R.string.update_failed,
-                    intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: context.getString(R.string.unknown_error)))
-            }
-        }
     }
 
     private fun openPage(activity: Activity, page: String) {
@@ -178,5 +144,27 @@ object AppUpdater {
             if (diff != 0) return diff > 0
         }
         return false
+    }
+}
+
+/**
+ * What Android says of the installation. Declared in the manifest, not exported: on Android 11 and 12, a receiver
+ * registered by the code takes the messages of any app, and this one opens the screen it is given.
+ */
+class InstallStatusReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> if (AppUpdater.hiking) {
+                AppUpdater.postpone(context, intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1))
+            } else {
+                val confirm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+                    intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
+                confirm?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+            PackageInstaller.STATUS_SUCCESS -> Unit // the app has been replaced
+            else -> Toasts.show(context, context.getString(R.string.update_failed,
+                intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: context.getString(R.string.unknown_error)))
+        }
     }
 }
