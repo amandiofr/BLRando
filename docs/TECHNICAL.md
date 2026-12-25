@@ -97,6 +97,12 @@ hotspot, never a shared Wi-Fi nor another app of the phone. The hotspot is recog
 interface (`ap*`, `swlan*`, `softap*`; `wlan1` and the next ones when Android doesn't list them as a Wi-Fi the phone
 joined). Tried on Samsung phones only. Debug builds also accept loopback, for `adb forward` tests.
 
+A watch connected to the phone by Bluetooth doesn't use its Wi-Fi: Samsung's watch app (`com.samsung.accessory`) makes
+its requests for it, from the phone's own hotspot address. Such requests are accepted when their User-Agent is a watch
+browser's (`Tizen` or `SM-Rxxx`): an app that pretends to be a watch would get through. Version 1.2.7 refused them
+all. To try without a watch:
+`adb shell curl -A "Tizen SM-R800" http://<hotspot address>:8765/ping` answers `BLRando`, and nothing without `-A`.
+
 ## Zoom between the two screens
 
 The phone zoom is the watch zoom plus a fixed offset computed from the two screen widths (`zoomOffset`, about +1.1

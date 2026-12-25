@@ -61,8 +61,9 @@ object WatchServer {
                     Thread.sleep(500)
                     continue
                 }
-                if (!fromHotspot(app, sock)) { try { sock.close() } catch (_: Exception) {}; continue }
-                pool.execute { handle(app, sock) }
+                val origin = originOf(app, sock)
+                if (origin == Origin.REFUSED) { try { sock.close() } catch (_: Exception) {}; continue }
+                pool.execute { handle(app, sock, origin) }
             }
             synchronized(this) { if (server === s) server = null } // the next start() opens a new one
         }, "watch-server").apply { isDaemon = true; start() }
@@ -96,19 +97,31 @@ object WatchServer {
         true
     }
 
+    private enum class Origin { HOTSPOT, THIS_PHONE, REFUSED }
+
     /**
-     * Request of a device connected to the hotspot. Never one of this phone's own apps, which could otherwise read
-     * our position without the location permission. Debug builds accept them: adb forward (tests from the PC)
-     * arrives that way.
+     * Who asks: a device connected to the hotspot, or this phone itself at its hotspot address. The second one is a
+     * watch too: while it is connected to the phone by Bluetooth, its requests don't use its Wi-Fi, Samsung's watch
+     * app makes them for it. [handle] then checks that it is one ([isWatchBrowser]).
+     * Debug builds also accept loopback: adb forward (tests from the PC) arrives that way.
      */
-    private fun fromHotspot(ctx: Context, sock: Socket): Boolean {
-        val local = sock.localAddress ?: return false
-        val remote = sock.inetAddress ?: return false
+    private fun originOf(ctx: Context, sock: Socket): Origin {
+        val local = sock.localAddress ?: return Origin.REFUSED
+        val remote = sock.inetAddress ?: return Origin.REFUSED
         fun interfaceOf(a: InetAddress) = try { NetworkInterface.getByInetAddress(a)?.name } catch (_: Exception) { null }
-        if (local.isLoopbackAddress || interfaceOf(remote) != null)
-            return ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
-        return interfaceOf(local)?.let { isHotspot(ctx, it) } == true
+        if (local.isLoopbackAddress) {
+            val debug = ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+            return if (debug) Origin.HOTSPOT else Origin.REFUSED
+        }
+        if (interfaceOf(local)?.let { isHotspot(ctx, it) } != true) return Origin.REFUSED
+        return if (interfaceOf(remote) != null) Origin.THIS_PHONE else Origin.HOTSPOT
     }
+
+    /**
+     * Browser of a Samsung watch. Keeps this phone's other apps away from our position, which they could read here
+     * without the location permission; one that pretends to be a watch would still get it.
+     */
+    internal fun isWatchBrowser(userAgent: String) = Regex("Tizen|SM-R\\d{3}").containsMatchIn(userAgent)
 
     /** Address to type in the watch browser, null while the hotspot is off. */
     fun url(ctx: Context): String? {
@@ -123,7 +136,7 @@ object WatchServer {
         return "http://$ip:$PORT"
     }
 
-    private fun handle(ctx: Context, sock: Socket) {
+    private fun handle(ctx: Context, sock: Socket, origin: Origin) {
         sock.use { s ->
             try {
                 s.soTimeout = 10_000
@@ -134,6 +147,10 @@ object WatchServer {
                     val l = readLine(input) ?: break
                     if (l.isEmpty()) break
                     if (l.startsWith("User-Agent:", ignoreCase = true)) userAgent = l
+                }
+                if (origin == Origin.THIS_PHONE && !isWatchBrowser(userAgent)) {
+                    Log.w(TAG, "watch server: app of this phone refused ($userAgent)")
+                    return
                 }
                 val path = requestLine.split(" ").getOrNull(1) ?: "/"
                 val (route, query) = path.split("?", limit = 2).let { it[0] to it.getOrNull(1) }

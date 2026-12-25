@@ -30,6 +30,15 @@ class RulesTest {
         for (name in listOf("wlan1", "wlan2")) assertNull(name, WatchServer.isHotspotName(name))
     }
 
+    /** A watch connected by Bluetooth asks through the phone: only its browser tells it from the phone's apps. */
+    @Test fun watchBrowsers() {
+        assertTrue(WatchServer.isWatchBrowser("User-Agent: Mozilla/5.0 (Linux; Tizen 5.5; SAMSUNG SM-R800) AppleWebKit/537.36"))
+        assertTrue(WatchServer.isWatchBrowser("User-Agent: Mozilla/5.0 (Linux; Tizen 4.0) AppleWebKit/537.36"))
+        assertFalse(WatchServer.isWatchBrowser("User-Agent: Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/140.0.0.0 Mobile"))
+        assertFalse(WatchServer.isWatchBrowser("User-Agent: Dalvik/2.1.0 (Linux; U; Android 16; SM-S931U1 Build/BP2A)"))
+        assertFalse(WatchServer.isWatchBrowser(""))
+    }
+
     /** A track [km] wide, from west to east. */
     private fun load(km: Double) { Session.reference = listOf(listOf(GeoPoint(48.5, 7.0), GeoPoint(48.5, 7.0 + km / 73.8))) }
 
